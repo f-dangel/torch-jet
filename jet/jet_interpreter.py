@@ -17,6 +17,7 @@ from typing import Any
 
 from torch import Tensor
 from torch.fx import GraphModule, Interpreter
+from torch.fx.immutable_collections import immutable_dict, immutable_list
 from torch.fx.node import Argument, Target
 from torch.utils._pytree import tree_leaves, tree_map
 
@@ -25,21 +26,22 @@ from jet.primitives import JetTuple, _has_jet_arg, _slot_shape
 from jet.utils import Jet, PyTree
 
 
-def _plain(tree: PyTree[Jet]) -> PyTree[Jet]:
-    """Rebuild every list and dict of an output as a plain ``list`` or ``dict``.
+def _mutable(tree: PyTree[Jet]) -> PyTree[Jet]:
+    """Replace fx's immutable lists and dicts in an output by ``list`` and ``dict``.
 
-    The interpreter hands them back as fx's immutable variants, which cannot be
-    modified or passed back in as an argument. Nothing else changes.
+    The interpreter hands back an output's lists and dicts as immutable ones,
+    which cannot be modified or passed back in as an argument.
     """
 
     def rebuild(node: Any) -> Any:
-        if isinstance(node, list):
-            return [_plain(n) for n in node]
-        if isinstance(node, dict):
-            return {key: _plain(n) for key, n in node.items()}
+        if isinstance(node, immutable_list):
+            return [_mutable(n) for n in node]
+        if isinstance(node, immutable_dict):
+            return {key: _mutable(n) for key, n in node.items()}
         return node
 
-    return tree_map(rebuild, tree, is_leaf=lambda x: isinstance(x, (list, dict)))
+    immutable = (immutable_list, immutable_dict)
+    return tree_map(rebuild, tree, is_leaf=lambda x: isinstance(x, immutable))
 
 
 class JetInterpreter(Interpreter):
@@ -74,7 +76,7 @@ class JetInterpreter(Interpreter):
         outputs to the right shapes.
         """
         result = super().run(*args, **kwargs)
-        return _plain(self._normalize(result, K, R))
+        return _mutable(self._normalize(result, K, R))
 
     def placeholder(
         self, target: Target, args: tuple[Argument, ...], kwargs: dict[str, Any]

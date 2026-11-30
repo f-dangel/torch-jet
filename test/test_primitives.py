@@ -17,16 +17,22 @@ from torch import (
     cat,
     cos,
     detach,
+    eq,
     erf,
     exp,
     finfo,
     float16,
     float32,
     full,
+    ge,
+    gt,
+    le,
     linspace,
     log,
+    lt,
     manual_seed,
     matmul,
+    ne,
     ones_like,
     ops,
     rand,
@@ -659,6 +665,24 @@ def _where_case(
     }
 
 
+#: The comparisons, by the name in their case id.
+_COMPARISONS = {"eq": eq, "ne": ne, "lt": lt, "le": le, "gt": gt, "ge": ge}
+
+
+def _compare_case(name: str, scalar: bool) -> dict[str, Any]:
+    """``where`` on the comparison of a jet with a jet, or with the number 1.
+
+    The operands hold the numbers 0, 1 and 2, so a comparison is typically true
+    at some entries and false at others.
+    """
+    compare = _COMPARISONS[name]
+    return {
+        "id": f"{name}_{'scalar' if scalar else 'tensor'}",
+        "f": _stateless(lambda x, y: where(compare(x, 1 if scalar else y), x, y)),
+        "args_fn": lambda: tuple(randint(3, _WHERE_SHAPE).double() for _ in range(2)),
+    }
+
+
 def _index_put_case(cid: str, jets: str, accumulate: bool) -> dict[str, Any]:
     """``self.index_put((idx,), values, accumulate)``, shapes (3, 4) and (2, 4).
 
@@ -859,6 +883,7 @@ PRIMITIVE_CASES = [
     *(_where_case(n) for n in ("where_JJ", "where_JC", "where_CJ", "where_scalar")),
     *(_where_case(n) for n in ("masked_fill_scalar", "masked_fill_tensor")),
     _where_case("where_JJ", (1, 4)),
+    *(_compare_case(n, s) for n, s in product(_COMPARISONS, (False, True))),
     # ---- Matrix multiply / addmm -----------------------------------------
     # Exhaustive (bias, mat1, mat2) dispatch matrix: bias in {absent -> mm,
     # const, jet}; mat1, mat2 in {const, jet}. Covers every Taylor-expanded-

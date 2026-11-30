@@ -10,7 +10,7 @@ from typing import Callable
 from torch import Tensor, ops
 
 from jet import compositions, primitives
-from jet.primitives import JetTuple, _deflinear, _deflinear_first, _defzero
+from jet.primitives import JetTuple, _defcompare, _deflinear, _deflinear_first, _defzero
 
 #: A jet rule: maps a ``JetTuple`` (and any structural args) to its image.
 Rule = Callable[..., JetTuple]
@@ -178,6 +178,23 @@ for _prim in (
     ops.aten.max_pool2d_with_indices_backward.default,
 ):
     RULES[_prim] = _deflinear_first(_prim)
+
+# Comparisons with a tensor or a number: a constant boolean tensor.
+for _prim in (
+    ops.aten.eq.Tensor,
+    ops.aten.eq.Scalar,
+    ops.aten.ne.Tensor,
+    ops.aten.ne.Scalar,
+    ops.aten.lt.Tensor,
+    ops.aten.lt.Scalar,
+    ops.aten.le.Tensor,
+    ops.aten.le.Scalar,
+    ops.aten.gt.Tensor,
+    ops.aten.gt.Scalar,
+    ops.aten.ge.Tensor,
+    ops.aten.ge.Scalar,
+):
+    RULES[_prim] = _defcompare(_prim)
 
 # Constant-output ops: primal carries the value, coefficients are zero.
 for _prim in (

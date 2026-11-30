@@ -54,6 +54,7 @@ RULES: dict[Callable, Rule] = {
     # ``x * 2.0`` traces to ``mul.Tensor``; decompositions (e.g. the sdpa math
     # path's ``q * sqrt(scale)``) call the scalar overload directly.
     ops.aten.mul.Scalar: primitives.jet_mul,
+    ops.aten.maximum.default: primitives.jet_maximum,
     ops.aten.mm.default: primitives.jet_mm,
     # Batched matmul: the same bilinear rule (``matmul`` handles the batch dims).
     ops.aten.bmm.default: primitives.jet_mm,
@@ -85,7 +86,6 @@ RULES: dict[Callable, Rule] = {
     ops.aten.addcdiv.default: compositions.addcdiv,
     ops.aten.lerp.Scalar: compositions.lerp,
     ops.aten.lerp.Tensor: compositions.lerp,
-    ops.aten.maximum.default: compositions.maximum,
     # ``stack(tensors, dim) == cat([unsqueeze(t, dim) for t in tensors], dim)``;
     # decomposed into the registered ``unsqueeze`` and ``cat`` rules.
     ops.aten.stack.default: compositions.stack,

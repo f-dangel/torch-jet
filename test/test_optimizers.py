@@ -2,15 +2,17 @@
 
 ``torch.optim.sgd.sgd``, ``torch.optim.adam.adam`` and ``torch.optim.adamw.adamw``
 update the parameters and state tensors they are given in place, so the traced
-loop clones the parameters first. The reference is the same loop written out of
-place by hand, in the nested reverse-mode oracle. The optimizer classes
-(``torch.optim.SGD``, ...) are not supported.
+loop clones the parameters first. The reference is the same loop with the
+kernel's update written out of place by hand, in the nested reverse-mode oracle.
+An SGD momentum buffer that starts at ``None`` is seeded with the detached first
+gradient, a constant. The optimizer classes (``torch.optim.SGD``, ...) are not
+supported.
 """
 
 from functools import partial
 from typing import Any, Callable
 
-from pytest import mark, raises, skip
+from pytest import mark
 from torch import Tensor, arange, manual_seed, maximum, rand, tanh, tensor, zeros_like
 from torch.func import grad
 from torch.optim.adam import adam
@@ -25,16 +27,18 @@ from test.utils import device_kw, make_jet_args, rev_collapsed_jet, tolerances_f
 
 #: Shapes of the MLP's parameters ``[W1, b1, W2]`` and of one batch ``(x, y)``.
 PARAM_SHAPES, BATCH_SHAPES = [(2, 3), (2,), (1, 2)], [(4, 3), (4, 1)]
-#: Number of training steps (each on its own batch) and the learning rate.
-STEPS, LR = 2, 0.1
+#: Number of training steps, each on its own batch.
+STEPS = 3
 #: Plain SGD in the kernel's hyper-parameters; the cases override some of them.
-PLAIN = dict(weight_decay=0, momentum=0, dampening=0, nesterov=False, maximize=False)
+SGD = dict(
+    lr=0.1, weight_decay=0, momentum=0, dampening=0, nesterov=False, maximize=False
+)
 SGD_CASES = {
-    "plain": PLAIN,
-    "momentum": PLAIN | dict(momentum=0.9),
-    "momentum_dampening_weight_decay": PLAIN
+    "plain": SGD,
+    "momentum": SGD | dict(momentum=0.9),
+    "momentum_dampening_weight_decay": SGD
     | dict(momentum=0.9, dampening=0.5, weight_decay=0.1),
-    "nesterov_weight_decay_maximize": PLAIN
+    "nesterov_weight_decay_maximize": SGD
     | dict(momentum=0.9, nesterov=True, weight_decay=0.1, maximize=True),
 }
 #: Plain Adam in the kernels' hyper-parameters; the cases override some of them.
@@ -47,8 +51,8 @@ ADAM_CASES = {
     # With a small ``beta2``, old and new second moments both win the maximum.
     "amsgrad": ADAM | dict(amsgrad=True, beta2=0.5),
 }
-#: Why the Adam tests skip MPS; the input feature that the zero-gradient test zeroes.
-MPS_SKIP, DEAD = "Adam is ill-conditioned in float32, the only float type on MPS.", 0
+#: The input feature that the zero-gradient test sets to zero.
+DEAD = 0
 
 
 def _setup(device: str) -> tuple[list[Tensor], list[list[Tensor]]]:
@@ -65,88 +69,90 @@ def _loss(params: list[Tensor], x: Tensor, y: Tensor) -> Tensor:
     return ((tanh(x @ W1.T + b1) @ W2.T - y) ** 2).mean()
 
 
-def _train(params: list[Tensor], batches: list, zero_bufs: bool = True, **hyper: Any):
-    """Train with the kernel; return the parameters and momentum buffers."""
-    params = [p.clone() for p in params]
-    bufs = [zeros_like(p) if zero_bufs else None for p in params]
-    for x, y in batches:
-        sgd(params, grad(_loss)(params, x, y), bufs, foreach=False, lr=LR, **hyper)
-    return params, bufs
+def _sgd_state(params: list[Tensor], zero_bufs: bool) -> tuple[tuple, tuple]:
+    """Build SGD's state, the momentum buffers (zero or ``None``); no constants."""
+    return ([zeros_like(p) if zero_bufs else None for p in params],), ()
 
 
-def _train_ref(params, batches, weight_decay, momentum, dampening, nesterov, maximize):
-    """The loop of :func:`_train` out of place, written by hand."""
-    bufs = [zeros_like(p) for p in params]
-    for x, y in batches:
-        new_params, new_bufs = [], []
-        for p, g, b in zip(params, grad(_loss)(params, x, y), bufs):
-            g = (-g if maximize else g) + weight_decay * p
-            if momentum != 0:
-                b = momentum * b + (1 - dampening) * g
-                g = g + momentum * b if nesterov else b
-            new_params.append(p - LR * g)
-            new_bufs.append(b)
-        params, bufs = new_params, new_bufs
-    return params, bufs
+def _sgd_ref(params: list, grads: list, bufs: list, **hyper: Any) -> None:
+    """The kernel's update written by hand: new tensors, put into the lists."""
+    lr, weight_decay, momentum, dampening, nesterov, maximize = (hyper[k] for k in SGD)
+    for i, (p, g, b) in enumerate(zip(params, grads, bufs)):
+        g = (-g if maximize else g) + weight_decay * p
+        if momentum != 0:
+            # The kernel seeds a ``None`` buffer with the detached gradient.
+            b = g.detach() if b is None else momentum * b + (1 - dampening) * g
+            bufs[i] = b
+            g = g + momentum * b if nesterov else b
+        params[i] = p - lr * g
 
 
-def _train_adam(params: list[Tensor], batches: list, kernel: Callable, **hyper: Any):
-    """Train with an Adam kernel; return the parameters and the moment estimates."""
-    params = [p.clone() for p in params]
-    # The kernel needs moments made from the traced parameters and untraced counts.
+def _adam_state(params: list[Tensor], amsgrad: bool) -> tuple[tuple, tuple]:
+    """Build Adam's state, the moments at zero; its constants are the step counts."""
     m, v, v_max = ([zeros_like(p) for p in params] for _ in range(3))
-    steps = [tensor(0.0) for _ in params]
-    max_v = v_max if hyper["amsgrad"] else []  # only amsgrad takes the maxima
+    # Only amsgrad takes the maxima of the second moments.
+    return (m, v, v_max if amsgrad else []), ([tensor(0.0) for _ in params],)
+
+
+def _adam_ref(
+    params: list, grads: list, m: list, v: list, v_max: list, steps: list, **hyper: Any
+) -> None:
+    """The kernels' update written by hand: new tensors, put into the lists."""
+    lr, beta1, beta2, eps, weight_decay, maximize, amsgrad = (hyper[k] for k in ADAM)
+    for i, (p, g) in enumerate(zip(params, grads)):
+        steps[i] = steps[i] + 1
+        t = steps[i].item()
+        g = -g if maximize else g
+        if hyper["decoupled_weight_decay"]:  # AdamW
+            p = p * (1 - lr * weight_decay)
+        else:
+            g = g + weight_decay * p
+        m[i] = beta1 * m[i] + (1 - beta1) * g
+        v[i] = beta2 * v[i] + (1 - beta2) * g**2
+        if amsgrad:
+            v_max[i] = maximum(v_max[i], v[i])
+        denom = (v_max[i] if amsgrad else v[i]).sqrt() / (1 - beta2**t) ** 0.5 + eps
+        params[i] = p - lr / (1 - beta1**t) * m[i] / denom
+
+
+def _train(params: list[Tensor], batches: list, step: Callable, init: Callable):
+    """Train with ``step`` from the state ``init`` builds; return parameters and state."""
+    params = [p.clone() for p in params]
+    state, constants = init(params)
     for x, y in batches:
-        grads = grad(_loss)(params, x, y)
-        kernel(params, grads, m, v, max_v, steps, foreach=False, **hyper)
-    return params, m, v, v_max
-
-
-def _train_adam_ref(
-    params, batches, kernel, lr, beta1, beta2, eps, weight_decay, maximize, amsgrad
-):
-    """The loop of :func:`_train_adam` out of place, written by hand."""
-    m, v, v_max = ([zeros_like(p) for p in params] for _ in range(3))
-    for t, (x, y) in enumerate(batches, start=1):
-        new, grads = [], grad(_loss)(params, x, y)
-        for p, g, m_p, v_p, v_max_p in zip(params, grads, m, v, v_max):
-            g = -g if maximize else g
-            if kernel is adamw:  # decoupled weight decay
-                p = p * (1 - lr * weight_decay)
-            else:
-                g = g + weight_decay * p
-            m_p = beta1 * m_p + (1 - beta1) * g
-            v_p = beta2 * v_p + (1 - beta2) * g * g
-            v_max_p = maximum(v_max_p, v_p) if amsgrad else v_max_p
-            denom = (v_max_p if amsgrad else v_p).sqrt() / (1 - beta2**t) ** 0.5 + eps
-            new.append((p - lr / (1 - beta1**t) * m_p / denom, m_p, v_p, v_max_p))
-        params, m, v, v_max = (list(state) for state in zip(*new))
-    return params, m, v, v_max
-
-
-def _jets(train: Callable, ref: Callable, params: list, K: int, collapsed: bool):
-    """Evaluate the jets of the kernel's loop ``train`` and the hand-written ``ref``."""
-    jet_args = make_jet_args((params,), K, collapsed)
-    oracle = rev_collapsed_jet if collapsed else _rev_jet
-    return jet(train, (params,), collapsed=collapsed)(*jet_args), oracle(ref)(*jet_args)
+        step(params, grad(_loss)(params, x, y), *state, *constants)
+    # Plain SGD never fills ``None`` buffers; they are not part of the result.
+    return params, *([s for s in entry if s is not None] for entry in state)
 
 
 def _assert_jet_matches(
-    train: Callable, ref: Callable, K: int, collapsed: bool, device: str
+    kernel: Callable,
+    ref: Callable,
+    init: Callable,
+    K: int,
+    collapsed: bool,
+    device: str,
 ):
-    """The jet of the kernel's loop ``train`` matches the hand-written ``ref``'s."""
+    """The jet of training with ``kernel`` matches that of the hand-written ``ref``."""
     params, batches = _setup(device)
-    train, ref = partial(train, batches=batches), partial(ref, batches=batches)
-    assert_close(*_jets(train, ref, params, K, collapsed), **tolerances_for(device))
+    jet_args = make_jet_args((params,), K, collapsed)
+    train = partial(_train, batches=batches, init=init)
+    oracle = rev_collapsed_jet if collapsed else _rev_jet
+    expected = oracle(partial(train, step=ref))(*jet_args)
+    actual = jet(partial(train, step=kernel), (params,), collapsed=collapsed)(*jet_args)
+    assert_close(actual, expected, **tolerances_for(device))
 
 
+@mark.parametrize("zero_bufs", [True, False], ids=["zero_bufs", "none_bufs"])
 @mark.parametrize("hyper", SGD_CASES.values(), ids=SGD_CASES)
 @mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
-def test_sgd(hyper: dict[str, Any], K: int, collapsed: bool, device: str):
-    """The jet of the kernel's training loop matches the hand-written loop's."""
-    train, ref = partial(_train, **hyper), partial(_train_ref, **hyper)
-    _assert_jet_matches(train, ref, K, collapsed, device)
+def test_sgd(
+    zero_bufs: bool, hyper: dict[str, Any], K: int, collapsed: bool, device: str
+):
+    """The jet of the SGD kernel's training loop matches the hand-written loop's."""
+    kernel, ref = partial(sgd, foreach=False, **hyper), partial(_sgd_ref, **hyper)
+    init = partial(_sgd_state, zero_bufs=zero_bufs)
+    _assert_jet_matches(kernel, ref, init, K, collapsed, device)
 
 
 @mark.parametrize("kernel", [adam, adamw], ids=["adam", "adamw"])
@@ -156,11 +162,10 @@ def test_adam(
     kernel: Callable, hyper: dict[str, Any], K: int, collapsed: bool, device: str
 ):
     """The jet of an Adam kernel's training loop matches the hand-written loop's."""
-    if device == "mps":
-        skip(MPS_SKIP)
-    train = partial(_train_adam, kernel=kernel, **hyper)
-    ref = partial(_train_adam_ref, kernel=kernel, **hyper)
-    _assert_jet_matches(train, ref, K, collapsed, device)
+    ref = partial(_adam_ref, decoupled_weight_decay=kernel is adamw, **hyper)
+    kernel = partial(kernel, foreach=False, **hyper)
+    init = partial(_adam_state, amsgrad=hyper["amsgrad"])
+    _assert_jet_matches(kernel, ref, init, K, collapsed, device)
 
 
 @mark.parametrize("case", ["plain", "amsgrad"])
@@ -172,31 +177,27 @@ def test_adam_zero_gradient(case: str, K: int, collapsed: bool, device: str):
     divides zero by the square root of zero, which has no derivatives. The other
     entries train as if the feature did not exist, which is the reference.
     """
-    if device == "mps":
-        skip(MPS_SKIP)
-    params, batches = _setup(device)
+    (params, batches), hyper = _setup(device), ADAM_CASES[case]
     live = arange(params[0].shape[1], device=device) != DEAD
-    hyper = dict(kernel=adam, **ADAM_CASES[case])
-    train = partial(_train_adam, batches=[[x * live, y] for x, y in batches], **hyper)
+    train = partial(_train, init=partial(_adam_state, amsgrad=hyper["amsgrad"]))
+    kernel = partial(adam, foreach=False, **hyper)
+    kernel = partial(train, batches=[[x * live, y] for x, y in batches], step=kernel)
 
     def ref(params: list[Tensor]):
         (W1, *rest), live_batches = params, [[x[:, live], y] for x, y in batches]
-        return _train_adam_ref([W1[:, live], *rest], live_batches, **hyper)
+        step = partial(_adam_ref, decoupled_weight_decay=False, **hyper)
+        return train([W1[:, live], *rest], live_batches, step=step)
 
-    actual, expected = _jets(train, ref, params, K, collapsed)
-    for got, want in zip(actual, expected):  # the parameters and each moment estimate
-        assert_close([tuple(c[..., live] for c in got[0]), *got[1:]], want)
+    jet_args = make_jet_args((params,), K, collapsed)
+    oracle = rev_collapsed_jet if collapsed else _rev_jet
+    actual = jet(kernel, (params,), collapsed=collapsed)(*jet_args)
+    for got, want in zip(actual, oracle(ref)(*jet_args)):  # parameters, then moments
+        got = [
+            tuple(c[..., live] for c in g) if i == 0 else g for i, g in enumerate(got)
+        ]
+        assert_close(got, want, **tolerances_for(device))
     # At the dead entries, the parameter keeps its jet and the moments are zero.
-    (old,) = make_jet_args((params,), K, collapsed)
-    new_W1, *moments = (state[0] for state in actual)
-    for c, c_old in zip(new_W1, old[0]):
+    new_W1, *moments = (group[0] for group in actual if group)
+    for c, c_old in zip(new_W1, jet_args[0][0]):
         assert_close(c[..., ~live], c_old[..., ~live], rtol=0, atol=0)
     assert all((c[..., ~live] == 0).all() for moment in moments for c in moment)
-
-
-def test_sgd_lazy_momentum_buffers_raise():
-    """``None`` buffers are seeded with ``grad.detach()``, which has no rule."""
-    params, batches = _setup("cpu")
-    train = partial(_train, batches=batches, zero_bufs=False, **SGD_CASES["momentum"])
-    with raises(NotImplementedError, match="detach"):
-        jet(train, (params,))(*make_jet_args((params,), K=1))

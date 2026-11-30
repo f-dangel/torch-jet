@@ -1788,6 +1788,15 @@ def _pair_linear(
     return rule
 
 
+def _defcompare(prim: Callable) -> Callable[..., Tensor]:
+    """Build the rule of a comparison: the comparison of the primals.
+
+    The result is a constant boolean ``Tensor``, not a jet: a comparison has no
+    Taylor coefficients.
+    """
+    return lambda self, other: prim(_primal(self), _primal(other))
+
+
 def _defzero(prim: Callable) -> Callable:
     """Build a constant-output jet rule (output independent of the input).
 

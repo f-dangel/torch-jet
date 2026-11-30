@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
 - Rule for `detach`
   ([PR](https://github.com/f-dangel/torch-jet/pull/354)).
+- Add a rule for `aten.sqrt.default`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/344)).
 
 ### Fixed/Removed
 

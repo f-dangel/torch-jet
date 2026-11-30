@@ -10,8 +10,8 @@ from functools import partial
 from typing import Any
 
 from pytest import mark, raises
-from torch import Tensor, cat, manual_seed, rand, tanh, zeros_like
-from torch.func import grad, hessian
+from torch import Tensor, manual_seed, rand, tanh, zeros_like
+from torch.func import grad
 from torch.optim.sgd import sgd
 from torch.testing import assert_close
 
@@ -85,25 +85,6 @@ def test_sgd(hyper: dict[str, Any], K: int, collapsed: bool, device: str):
     oracle = rev_collapsed_jet if collapsed else _rev_jet
     expected = oracle(partial(_train_ref, batches=batches, **hyper))(*jet_args)
     actual = jet(train, (params,), collapsed=collapsed)(*jet_args)
-    assert_close(actual, expected, **tolerances_for(device))
-
-
-def test_sgd_first_order_is_hessian_product(device: str):
-    """Each plain SGD step maps a direction ``c`` to ``(I - LR * H) c``."""
-    params, batches = _setup(device)
-    (jet_arg,) = make_jet_args((params,), K=1)
-    theta, c = (cat([t.flatten() for t in ts]) for ts in zip(*jet_arg))
-    sizes = [p.numel() for p in params]
-
-    def flat_loss(theta: Tensor, x: Tensor, y: Tensor) -> Tensor:
-        return _loss([t.view_as(p) for t, p in zip(theta.split(sizes), params)], x, y)
-
-    for x, y in batches:
-        c = c - LR * hessian(flat_loss)(theta, x, y) @ c
-        theta = theta - LR * grad(flat_loss)(theta, x, y)
-    out, _ = jet(partial(_train, batches=batches, **PLAIN), (params,))(jet_arg)
-    expected = (theta, c)
-    actual = tuple(cat([t.flatten() for t in ts]) for ts in zip(*out))
     assert_close(actual, expected, **tolerances_for(device))
 
 

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/354)).
 - Add a rule for `aten.sqrt.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/344)).
+- Add a rule for `lerp` (`aten.lerp.Scalar` and `aten.lerp.Tensor`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/345)).
 
 ### Fixed/Removed
 

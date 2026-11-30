@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Tests take jets through a training loop with PyTorch's functional Adam and
+  AdamW kernels `torch.optim.adam.adam` and `torch.optim.adamw.adamw` (weight
+  decay, maximize)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/347)).
 - Tests take jets through a training loop with PyTorch's functional SGD kernel
   `torch.optim.sgd.sgd` (momentum, dampening, weight decay, Nesterov,
   maximize; momentum buffers that start at zero or at `None`)

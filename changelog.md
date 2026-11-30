@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/345)).
 - Add a rule for `aten.addcdiv.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/346)).
+- Add rules for the comparisons `eq`, `ne`, `lt`, `le`, `gt` and `ge` of a jet
+  with a tensor or a number
+  ([PR](https://github.com/f-dangel/torch-jet/pull/355)).
 - Add a rule for `aten.maximum.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/348)).
 

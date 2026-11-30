@@ -2,9 +2,10 @@
 
 ``torch.optim.sgd.sgd`` updates the parameters and momentum buffers it is
 given in place, so the traced loop clones them first. The reference is the same
-loop written out of place by hand, in the nested reverse-mode oracle. A momentum
-buffer that starts at ``None`` is seeded with the detached first gradient, a
-constant. The optimizer classes (``torch.optim.SGD``) are not supported.
+loop with the kernel's update written out of place by hand, in the nested
+reverse-mode oracle. A momentum buffer that starts at ``None`` is seeded with
+the detached first gradient, a constant. The optimizer classes
+(``torch.optim.SGD``) are not supported.
 """
 
 from functools import partial
@@ -25,6 +26,8 @@ from test.utils import device_kw, make_jet_args, rev_collapsed_jet, tolerances_f
 PARAM_SHAPES, BATCH_SHAPES = [(2, 3), (2,), (1, 2)], [(4, 3), (4, 1)]
 #: Number of training steps (each on its own batch) and the learning rate.
 STEPS, LR = 3, 0.1
+#: The kernel's single-tensor implementation.
+KERNEL = partial(sgd, foreach=False)
 #: Plain SGD in the kernel's hyper-parameters; the cases override some of them.
 PLAIN = dict(weight_decay=0, momentum=0, dampening=0, nesterov=False, maximize=False)
 SGD_CASES = {
@@ -57,30 +60,25 @@ def _loss(params: list[Tensor], x: Tensor, y: Tensor) -> Tensor:
     return ((tanh(x @ W1.T + b1) @ W2.T - y) ** 2).mean()
 
 
-def _train(params: list[Tensor], batches: list, zero_bufs: bool = True, **hyper: Any):
-    """Train with the kernel; return the parameters and momentum buffers."""
+def _sgd_ref(params: list, grads: list, bufs: list, lr: float, **hyper: Any) -> None:
+    """The kernel's update written by hand: new tensors, put into the lists."""
+    weight_decay, momentum, dampening, nesterov, maximize = (hyper[k] for k in PLAIN)
+    for i, (p, g, b) in enumerate(zip(params, grads, bufs)):
+        g = (-g if maximize else g) + weight_decay * p
+        if momentum != 0:
+            # The kernel seeds a ``None`` buffer with the detached gradient.
+            b = g.detach() if b is None else momentum * b + (1 - dampening) * g
+            bufs[i] = b
+            g = g + momentum * b if nesterov else b
+        params[i] = p - lr * g
+
+
+def _train(params, batches, zero_bufs=True, step=KERNEL, **hyper):
+    """Train with ``step`` (default: the kernel); return parameters and buffers."""
     params = [p.clone() for p in params]
     bufs = [zeros_like(p) if zero_bufs else None for p in params]
     for x, y in batches:
-        sgd(params, grad(_loss)(params, x, y), bufs, foreach=False, lr=LR, **hyper)
-    return params, bufs
-
-
-def _train_ref(params, batches, zero_bufs=True, **hyper):
-    """The loop of :func:`_train` out of place, written by hand."""
-    weight_decay, momentum, dampening, nesterov, maximize = (hyper[k] for k in PLAIN)
-    bufs = [zeros_like(p) if zero_bufs else None for p in params]
-    for x, y in batches:
-        new_params, new_bufs = [], []
-        for p, g, b in zip(params, grad(_loss)(params, x, y), bufs):
-            g = (-g if maximize else g) + weight_decay * p
-            if momentum != 0:
-                # The kernel seeds a ``None`` buffer with the detached gradient.
-                b = g.detach() if b is None else momentum * b + (1 - dampening) * g
-                g = g + momentum * b if nesterov else b
-            new_params.append(p - LR * g)
-            new_bufs.append(b)
-        params, bufs = new_params, new_bufs
+        step(params, grad(_loss)(params, x, y), bufs, lr=LR, **hyper)
     return params, bufs
 
 
@@ -92,6 +90,6 @@ def test_sgd(hyper: dict[str, Any], K: int, collapsed: bool, device: str):
     jet_args = make_jet_args((params,), K, collapsed)
     train = partial(_train, batches=batches, **hyper)
     oracle = rev_collapsed_jet if collapsed else _rev_jet
-    expected = oracle(partial(_train_ref, batches=batches, **hyper))(*jet_args)
+    expected = oracle(partial(train, step=_sgd_ref))(*jet_args)
     actual = jet(train, (params,), collapsed=collapsed)(*jet_args)
     assert_close(actual, expected, **tolerances_for(device))

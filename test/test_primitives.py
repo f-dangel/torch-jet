@@ -16,6 +16,7 @@ from torch import (
     bfloat16,
     cat,
     cos,
+    detach,
     erf,
     exp,
     finfo,
@@ -1291,6 +1292,8 @@ PRIMITIVE_CASES = [
     },
     # Autograd seeds its backward pass with ``ones_like(loss)``.
     {"id": "ones_like", "f": _stateless(ones_like), "args_fn": lambda: (rand(3, 4),)},
+    # A stop-gradient: the value stays, the derivatives are zero.
+    {"id": "detach", "f": _stateless(detach), "args_fn": lambda: (rand(3, 4),)},
 ]
 
 

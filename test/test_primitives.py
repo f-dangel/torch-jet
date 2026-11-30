@@ -675,8 +675,8 @@ _COMPARISONS = {"eq": eq, "ne": ne, "lt": lt, "le": le, "gt": gt, "ge": ge}
 def _compare_case(name: str, scalar: bool) -> dict[str, Any]:
     """``where`` on the comparison of a jet with a jet, or with the number 1.
 
-    The operands hold the numbers 0, 1 and 2, so every comparison is true at
-    some entries and false at others.
+    The operands hold the numbers 0, 1 and 2, so a comparison is typically true
+    at some entries and false at others.
     """
     compare = _COMPARISONS[name]
     return {

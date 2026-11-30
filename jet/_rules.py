@@ -182,5 +182,6 @@ for _prim in (
     ops.aten.empty_like.default,
     ops.aten.fill.Scalar,
     ops.aten.new_zeros.default,
+    ops.aten.detach.default,  # a stop-gradient: the value stays, as under ``jvp``
 ):
     RULES[_prim] = _defzero(_prim)

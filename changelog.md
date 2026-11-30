@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
   `x + a * y`): the second operand is scaled by the `mul` rule
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
+- Rule for `detach`: a stop-gradient that keeps the value and has zero
+  derivatives at every order, as under `torch.func.jvp`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/354)).
 
 ### Fixed/Removed
 

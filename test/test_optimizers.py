@@ -10,8 +10,8 @@ from functools import partial
 from typing import Any
 
 from pytest import mark, raises
-from torch import Tensor, manual_seed, rand, tanh, zeros_like
-from torch.func import grad
+from torch import Tensor, cat, manual_seed, rand, tanh, zeros_like
+from torch.func import grad, hessian
 from torch.optim.sgd import sgd
 from torch.testing import assert_close
 
@@ -23,7 +23,7 @@ from test.utils import device_kw, make_jet_args, rev_collapsed_jet, tolerances_f
 #: Shapes of the MLP's parameters ``[W1, b1, W2]`` and of one batch ``(x, y)``.
 PARAM_SHAPES, BATCH_SHAPES = [(2, 3), (2,), (1, 2)], [(4, 3), (4, 1)]
 #: Number of training steps (each on its own batch) and the learning rate.
-STEPS, LR = 2, 0.1
+STEPS, LR = 3, 0.1
 #: Plain SGD in the kernel's hyper-parameters; the cases override some of them.
 PLAIN = dict(weight_decay=0, momentum=0, dampening=0, nesterov=False, maximize=False)
 SGD_CASES = {
@@ -85,6 +85,25 @@ def test_sgd(hyper: dict[str, Any], K: int, collapsed: bool, device: str):
     oracle = rev_collapsed_jet if collapsed else _rev_jet
     expected = oracle(partial(_train_ref, batches=batches, **hyper))(*jet_args)
     actual = jet(train, (params,), collapsed=collapsed)(*jet_args)
+    assert_close(actual, expected, **tolerances_for(device))
+
+
+def test_sgd_first_order_is_hessian_product(device: str):
+    """Each plain SGD step maps a direction ``c`` to ``(I - LR * H) c``."""
+    params, batches = _setup(device)
+    (jet_arg,) = make_jet_args((params,), K=1)
+    theta, c = (cat([t.flatten() for t in ts]) for ts in zip(*jet_arg))
+    sizes = [p.numel() for p in params]
+
+    def flat_loss(theta: Tensor, x: Tensor, y: Tensor) -> Tensor:
+        return _loss([t.view_as(p) for t, p in zip(theta.split(sizes), params)], x, y)
+
+    for x, y in batches:
+        c = c - LR * hessian(flat_loss)(theta, x, y) @ c
+        theta = theta - LR * grad(flat_loss)(theta, x, y)
+    out, _ = jet(partial(_train, batches=batches, **PLAIN), (params,))(jet_arg)
+    expected = (theta, c)
+    actual = tuple(cat([t.flatten() for t in ts]) for ts in zip(*out))
     assert_close(actual, expected, **tolerances_for(device))
 
 

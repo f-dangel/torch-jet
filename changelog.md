@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Tests take jets through a training loop with PyTorch's functional SGD kernel
   `torch.optim.sgd.sgd` (momentum, dampening, weight decay, Nesterov,
-  maximize) and pin that lazily initialized (`None`) momentum buffers raise
+  maximize; momentum buffers that start at zero or at `None`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/343)).
 - Comments and docstrings that no longer matched the code are corrected
   ([PR](https://github.com/f-dangel/torch-jet/pull/339)).

@@ -2,14 +2,15 @@
 
 ``torch.optim.sgd.sgd`` updates the parameters and momentum buffers it is
 given in place, so the traced loop clones them first. The reference is the same
-loop written out of place by hand, in the nested reverse-mode oracle. The
-optimizer classes (``torch.optim.SGD``) are not supported.
+loop written out of place by hand, in the nested reverse-mode oracle. A momentum
+buffer that starts at ``None`` is seeded with the detached first gradient, a
+constant. The optimizer classes (``torch.optim.SGD``) are not supported.
 """
 
 from functools import partial
 from typing import Any
 
-from pytest import mark, raises
+from pytest import mark
 from torch import Tensor, manual_seed, rand, tanh, zeros_like
 from torch.func import grad
 from torch.optim.sgd import sgd
@@ -33,6 +34,12 @@ SGD_CASES = {
     | dict(momentum=0.9, dampening=0.5, weight_decay=0.1),
     "nesterov_weight_decay_maximize": PLAIN
     | dict(momentum=0.9, nesterov=True, weight_decay=0.1, maximize=True),
+}
+#: The momentum cases again, with the buffers ``None`` instead of zero at the start.
+SGD_CASES |= {
+    f"{name}_none_bufs": hyper | dict(zero_bufs=False)
+    for name, hyper in SGD_CASES.items()
+    if hyper["momentum"] != 0
 }
 
 
@@ -59,15 +66,17 @@ def _train(params: list[Tensor], batches: list, zero_bufs: bool = True, **hyper:
     return params, bufs
 
 
-def _train_ref(params, batches, weight_decay, momentum, dampening, nesterov, maximize):
+def _train_ref(params, batches, zero_bufs=True, **hyper):
     """The loop of :func:`_train` out of place, written by hand."""
-    bufs = [zeros_like(p) for p in params]
+    weight_decay, momentum, dampening, nesterov, maximize = (hyper[k] for k in PLAIN)
+    bufs = [zeros_like(p) if zero_bufs else None for p in params]
     for x, y in batches:
         new_params, new_bufs = [], []
         for p, g, b in zip(params, grad(_loss)(params, x, y), bufs):
             g = (-g if maximize else g) + weight_decay * p
             if momentum != 0:
-                b = momentum * b + (1 - dampening) * g
+                # The kernel seeds a ``None`` buffer with the detached gradient.
+                b = g.detach() if b is None else momentum * b + (1 - dampening) * g
                 g = g + momentum * b if nesterov else b
             new_params.append(p - LR * g)
             new_bufs.append(b)
@@ -86,11 +95,3 @@ def test_sgd(hyper: dict[str, Any], K: int, collapsed: bool, device: str):
     expected = oracle(partial(_train_ref, batches=batches, **hyper))(*jet_args)
     actual = jet(train, (params,), collapsed=collapsed)(*jet_args)
     assert_close(actual, expected, **tolerances_for(device))
-
-
-def test_sgd_lazy_momentum_buffers_raise():
-    """``None`` buffers are seeded with ``grad.detach()``, which has no rule."""
-    params, batches = _setup("cpu")
-    train = partial(_train, batches=batches, zero_bufs=False, **SGD_CASES["momentum"])
-    with raises(NotImplementedError, match="detach"):
-        jet(train, (params,))(*make_jet_args((params,), K=1))

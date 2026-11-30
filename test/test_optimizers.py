@@ -102,7 +102,7 @@ def _adam_ref(
         else:
             g = g + weight_decay * p
         m[i] = beta1 * m[i] + (1 - beta1) * g
-        v[i] = beta2 * v[i] + (1 - beta2) * g * g
+        v[i] = beta2 * v[i] + (1 - beta2) * g**2
         denom = v[i].sqrt() / (1 - beta2**t) ** 0.5 + eps
         params[i] = p - lr / (1 - beta1**t) * m[i] / denom
 

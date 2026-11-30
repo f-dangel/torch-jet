@@ -12,7 +12,7 @@ supported.
 from functools import partial
 from typing import Any, Callable
 
-from pytest import mark, skip
+from pytest import mark
 from torch import Tensor, manual_seed, maximum, rand, tanh, tensor, zeros_like
 from torch.func import grad
 from torch.optim.adam import adam
@@ -106,7 +106,7 @@ def _adam_ref(
         else:
             g = g + weight_decay * p
         m[i] = beta1 * m[i] + (1 - beta1) * g
-        v[i] = beta2 * v[i] + (1 - beta2) * g * g
+        v[i] = beta2 * v[i] + (1 - beta2) * g**2
         if amsgrad:
             v_max[i] = maximum(v_max[i], v[i])
         denom = (v_max[i] if amsgrad else v[i]).sqrt() / (1 - beta2**t) ** 0.5 + eps
@@ -119,7 +119,8 @@ def _train(params: list[Tensor], batches: list, step: Callable, init: Callable):
     state, constants = init(params)
     for x, y in batches:
         step(params, grad(_loss)(params, x, y), *state, *constants)
-    return params, *state
+    # Plain SGD never fills ``None`` buffers; they are not part of the result.
+    return params, *([s for s in entry if s is not None] for entry in state)
 
 
 def _assert_jet_matches(
@@ -147,8 +148,6 @@ def test_sgd(
     zero_bufs: bool, hyper: dict[str, Any], K: int, collapsed: bool, device: str
 ):
     """The jet of the SGD kernel's training loop matches the hand-written loop's."""
-    if hyper["momentum"] == 0 and not zero_bufs:
-        skip("Without momentum, the buffers stay ``None``.")
     kernel, ref = partial(sgd, foreach=False, **hyper), partial(_sgd_ref, **hyper)
     init = partial(_sgd_state, zero_bufs=zero_bufs)
     _assert_jet_matches(kernel, ref, init, K, collapsed, device)

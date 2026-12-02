@@ -21,7 +21,7 @@ from torch.optim.sgd import sgd
 from torch.testing import assert_close
 from torch.utils._pytree import tree_map
 
-from jet import jet
+from jet import freeze, jet
 from jet._jet import _rev_jet
 from test.test_torchvision import ORDER_IDS, ORDERS
 from test.utils import device_kw, make_jet_args, rev_collapsed_jet, tolerances_for
@@ -202,10 +202,12 @@ STEPWISE = {
 
 
 @FOREACH
+@mark.parametrize("frozen", [False, True], ids=["jet", "frozen"])
 @mark.parametrize("kernel, init", STEPWISE.values(), ids=STEPWISE)
 @mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
 def test_stepwise(
     foreach: bool,
+    frozen: bool,
     kernel: Callable,
     init: Callable,
     K: int,
@@ -228,6 +230,10 @@ def test_stepwise(
         return (*out, tuple([c for c, *_ in group] for group in jet_constants))
 
     args = (*jet_args, tree_map(constant, state), constants)
+    if frozen:
+        step = freeze(step, (*args, *batches[0]))
+    # The frozen step is traced at step count 0 and also called at later counts: a
+    # count baked into the trace would be silently wrong there.
     for batch in batches:
         args = step(*args, *batch)
     train = partial(_train, batches=batches, step=kernel, init=init)

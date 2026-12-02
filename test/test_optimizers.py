@@ -207,16 +207,24 @@ def test_adam_stepwise(
     (m, v, _), (steps,) = init(params)
     mock = (params, m, v, steps, *batches[0])
     jet_step = jet(partial(_adam_step, kernel=kernel), mock, collapsed=collapsed)
-    jet_args = make_jet_args((params,), K, collapsed)
-    # Only the parameters have Taylor coefficients: the rest starts as constants.
     constant = partial(_constant, K=K, collapsed=collapsed)
-    state = (*jet_args, *tree_map(constant, (m, v, steps)))
+
+    def step(jet_params: list, jet_m: list, jet_v: list, *constants: list | Tensor):
+        """The jet of one step. Step counts and batch are tensors, not jets."""
+        *state, jet_steps = jet_step(
+            jet_params, jet_m, jet_v, *tree_map(constant, constants)
+        )
+        return (*state, [s for s, *_ in jet_steps])
+
+    jet_args = make_jet_args((params,), K, collapsed)
+    state = (*jet_args, *tree_map(constant, (m, v)), steps)
     if frozen:
-        jet_step = freeze(jet_step, (*state, *tree_map(constant, batches[0])))
+        step = freeze(step, (*state, *batches[0]))
     # The frozen step is traced at step count 0 and also called at later counts: a
     # count baked into the trace would be silently wrong there.
     for batch in batches:
-        state = jet_step(*state, *tree_map(constant, batch))
+        state = step(*state, *batch)
     train = partial(_train, batches=batches, step=kernel, init=init)
     *expected, _ = jet(train, (params,), collapsed=collapsed)(*jet_args)
-    assert_close(list(state[:3]), expected, **tolerances_for(device))
+    expected.append([s + len(batches) for s in steps])
+    assert_close(list(state), expected, **tolerances_for(device))

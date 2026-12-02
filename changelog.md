@@ -31,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/350)).
 - Add a rule for `item()` (`aten._local_scalar_dense.default`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/356)).
+- Add rules for `aten.mv.default` (matrix-vector product) and
+  `aten.dot.default` (dot product of two vectors)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/NUMBER)).
 
 ### Fixed/Removed
 

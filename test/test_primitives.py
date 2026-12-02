@@ -104,8 +104,9 @@ def _consts(device: str) -> dict[str, Any]:
 
     Keys: ``L`` (3, 4), ``R`` (4, 5) -- mm/addmm operands; ``L3`` (2, 3, 4),
     ``R3`` (2, 4, 5) -- their batched (bmm) counterparts; ``B`` (3, 5) --
-    addmm bias; ``SUB`` -- scalar tensor for ``tensor - jet`` (which lowers
-    to ``aten.sub.Tensor`` rather than ``aten.rsub.Scalar``).
+    addmm bias; ``V`` (4,) -- mv/dot vector; ``SUB`` -- scalar tensor for
+    ``tensor - jet`` (which lowers to ``aten.sub.Tensor`` rather than
+    ``aten.rsub.Scalar``).
     """
     manual_seed(0)
     kw = device_kw(device)
@@ -115,6 +116,7 @@ def _consts(device: str) -> dict[str, Any]:
         "L3": rand(2, 3, 4, **kw),
         "R3": rand(2, 4, 5, **kw),
         "B": rand(3, 5, **kw),
+        "V": rand(4, **kw),
         "SUB": tensor(2.0, **kw),
     }
 
@@ -143,10 +145,12 @@ def _const_over_jet(device):
 #: Bias-shape variants for a jet bias: full ``(3, 5)`` and the row-broadcast
 #: 1D ``(5,)`` that must broadcast over the product's rows in every coefficient.
 _BIAS_SHAPES = {"full": (3, 5), "bcast": (5,)}
+#: The constants (keys of ``_consts``) of ``m1 @ m2``, by the op it lowers to.
+_PRODUCTS = {"mm": ("L", "R"), "bmm": ("L3", "R3"), "mv": ("L", "V"), "dot": ("V", "V")}
 
 
 def _matmul_case(
-    bias: str, mat1: str, mat2: str, bias_shape: str, batched: bool = False
+    bias: str, mat1: str, mat2: str, bias_shape: str, op: str = "mm"
 ) -> dict[str, Any]:
     """Build one ``{id, f, args_fn}`` case for a ``(bias, mat1, mat2)`` combo.
 
@@ -156,12 +160,12 @@ def _matmul_case(
     coefficients to them; constants are frozen via :func:`_consts`. A jet bias
     uses ``bias_shape`` -- ``"full"`` ``(3, 5)`` or row-broadcast ``"bcast"``
     ``(5,)``. The id signature is ``<op>_<bias?><mat1><mat2>`` (the absent-bias
-    letter is dropped, so plain ``mm`` reads ``mm_JC`` etc.). ``batched`` uses
-    the 3-D operands instead (bias must be ``"N"``); ``m1 @ m2`` then lowers to
-    ``bmm`` and the id prefix is ``bmm``.
+    letter is dropped, so plain ``mm`` reads ``mm_JC`` etc.). ``op`` (a key of
+    ``_PRODUCTS``) names the op ``m1 @ m2`` lowers to, which sets the operands
+    and the id prefix; any other than ``"mm"`` needs an absent bias.
     """
-    L, R = ("L3", "R3") if batched else ("L", "R")
-    mat_shapes = ((2, 3, 4), (2, 4, 5)) if batched else ((3, 4), (4, 5))
+    L, R = _PRODUCTS[op]
+    mat_shapes = tuple(_consts("cpu")[key].shape for key in (L, R))
     codes, shapes = bias + mat1 + mat2, (_BIAS_SHAPES[bias_shape], *mat_shapes)
 
     def builder(device):
@@ -173,11 +177,11 @@ def _matmul_case(
 
         return f
 
-    op = ("bmm" if batched else "mm") if bias == "N" else "addmm"
+    name = op if bias == "N" else "addmm"
     sig = f"{mat1}{mat2}" if bias == "N" else f"{bias}{mat1}{mat2}"
     suffix = "_bcast" if bias_shape == "bcast" else ""
     args_fn = partial(rand_jet_args, codes, shapes)
-    return {"id": f"{op}_{sig}{suffix}", "f": builder, "args_fn": args_fn}
+    return {"id": f"{name}_{sig}{suffix}", "f": builder, "args_fn": args_fn}
 
 
 def _matmul_cases() -> list[dict[str, Any]]:
@@ -189,7 +193,7 @@ def _matmul_cases() -> list[dict[str, Any]]:
     jet operand are skipped (nothing to differentiate). A jet bias is tested
     both full-shape and row-broadcast 1D -- it is the only operand whose own
     coefficients must broadcast over the product's rows. The three bias-free
-    combos are repeated on 3-D operands, where ``@`` lowers to ``bmm``.
+    combos are repeated on the operands of ``bmm``, ``mv`` and ``dot``.
     """
     cases = []
     for bias, mat1, mat2 in product("NCJ", "CJ", "CJ"):
@@ -197,8 +201,8 @@ def _matmul_cases() -> list[dict[str, Any]]:
             continue  # no jet operand -> nothing to differentiate
         for shape in ["full", "bcast"] if bias == "J" else ["full"]:
             cases.append(_matmul_case(bias, mat1, mat2, shape))
-    for mat1, mat2 in ["CJ", "JC", "JJ"]:
-        cases.append(_matmul_case("N", mat1, mat2, "full", batched=True))
+    for op, (mat1, mat2) in product(["bmm", "mv", "dot"], ["CJ", "JC", "JJ"]):
+        cases.append(_matmul_case("N", mat1, mat2, "full", op))
     return cases
 
 

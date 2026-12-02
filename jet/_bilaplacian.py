@@ -89,7 +89,7 @@ def bilaplacian(
     Returns:
         A plain Python callable ``bilap_f(*args)`` that maps ``x → bilap(f(x))``.
         To bake the operator into an FX ``GraphModule`` (for graph passes,
-        ``torch.compile``, etc.), apply :func:`capture_graph` yourself.
+        ``torch.compile``, etc.), apply [`capture_graph`][jet.capture_graph] yourself.
 
     Examples:
         >>> from torch import manual_seed, rand, zeros

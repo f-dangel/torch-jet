@@ -1,4 +1,4 @@
-"""# Application: Training Physics-Informed Neural Networks (PINNs).
+"""# Application: Training Physics-Informed Neural Networks (PINNs)
 
 In this example, we will train a neural network to solve a partial differential
 equation (PDE). The PDE's Physics are incorporated into the loss function via

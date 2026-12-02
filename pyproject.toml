@@ -139,6 +139,10 @@ ignore = [
     "PLW2901",
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# D415 first line ends with punctuation (an example's first line is its title)
+"docs/examples/*.py" = ["D415"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"

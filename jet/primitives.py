@@ -1137,8 +1137,13 @@ def jet_maximum(self: Tensor | JetTuple, other: Tensor | JetTuple) -> JetTuple:
     primal = maximum(a, b)
     # The weight of ``self``'s coefficients: 1 where it is larger, 0.5 at a tie.
     weight = ((a > b) + 0.5 * (a == b)).to(primal.dtype)
+
+    def scale(c: Tensor, w: Tensor) -> Tensor:
+        """``w * c``, but 0 where ``w`` is 0 even if ``c`` is not finite, like jvp."""
+        return (w * c).masked_fill(w == 0, 0.0)
+
     scaled = [
-        _apply_linear(t, lambda c, w=w: w * c, primal=primal)
+        _apply_linear(t, partial(scale, w=w), primal=primal)
         for t, w in ((self, weight), (other, 1 - weight))
         if isinstance(t, JetTuple)
     ]

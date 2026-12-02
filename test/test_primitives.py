@@ -26,6 +26,7 @@ from torch import (
     full,
     ge,
     gt,
+    inf,
     le,
     linspace,
     log,
@@ -33,6 +34,7 @@ from torch import (
     manual_seed,
     matmul,
     maximum,
+    nan,
     ne,
     ones_like,
     ops,
@@ -53,6 +55,7 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
+from torch.func import jvp
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -1662,3 +1665,16 @@ def test_div_self_is_exact(collapsed: bool, device: str):
         assert_close(c, zeros_like(c), atol=0, rtol=0)
     composed = jet(lambda x: x * x**-1, (x,), collapsed=collapsed)(*jet_args)
     assert 1e-3 > composed[K].abs().max() > 0
+
+
+def test_maximum_nonfinite_smaller_operand(device: str):
+    """A non-finite coefficient of the smaller operand does not reach the result.
+
+    ``torch.func.jvp`` returns the larger operand's tangent there.
+    """
+    kw = device_kw(device)
+    x, y = tensor([2.0, 1.0], **kw), tensor([1.0, 2.0], **kw)  # larger: x, then y
+    tangents = tensor([1.0, inf], **kw), tensor([nan, 1.0], **kw)
+    _, expected = jvp(maximum, (x, y), tangents)
+    assert expected.isfinite().all()
+    assert_close(jet(maximum, (x, y))(*zip((x, y), tangents))[1], expected)

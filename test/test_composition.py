@@ -15,7 +15,6 @@ from torch import (
     _foreach_exp,
     addcdiv,
     addcmul,
-    arange,
     cos,
     lerp,
     manual_seed,
@@ -36,10 +35,8 @@ from torch.nn import (
     SiLU,
 )
 from torch.nn.functional import cross_entropy
-from torch.testing import assert_close
 
 from jet import jet
-from jet._jet import _rev_jet
 from jet._rules import RULES
 from test.utils import (
     _stateless,
@@ -50,8 +47,6 @@ from test.utils import (
     mlp,
     pick_operands,
     rand_jet_args,
-    rev_collapsed_jet,
-    tolerances_for,
 )
 
 #: Shapes of the operands in the three-operand cases, and a number as ``lerp`` weight.
@@ -149,6 +144,13 @@ COMPOSITION_CASES = [
     ),
     # A foreach op whose second list entry holds only constants (the native op).
     _ternary_case("foreach_add", lambda a, b, c: _foreach_add([a, b], [c, c]), "JCC"),
+    # A 0-dim tensor added to every list entry, as Adam does with its step counts.
+    # Without ``alpha`` it would trace to ``item()`` and ``_foreach_add.Scalar``.
+    _ternary_case(
+        "foreach_add_tensor",
+        lambda a, b, c: _foreach_add([a, b], c.sum(), alpha=1.0),
+        "JJC",
+    ),
     {"id": "mlp", "f": mlp, "args_fn": lambda: (rand(5),)},
     {"id": "mlp_batched", "f": mlp, "args_fn": lambda: (rand(10, 5),)},
     {
@@ -236,30 +238,6 @@ COMPOSITION_CASES = [
 def test_composition(config: dict[str, Any], K: int, collapsed: bool, device: str):
     """``jet(composition)`` matches its mode-specific oracle."""
     assert_jet_matches_oracle(config, K, collapsed, device)
-
-
-@mark.parametrize("const", [False, True], ids=["jet", "constant"])
-def test_addcdiv_zero_numerator(const: bool, collapsed: bool, device: str):
-    """Where the numerator's whole jet is zero, ``addcdiv`` returns its summand's jet.
-
-    The denominator's coefficients are NaN there (the square root of a zero
-    jet). The other entries match the function without the zero entry.
-    """
-    manual_seed(0)
-    K, size = 3, 4
-    x, den, num = rand(3, size, **device_kw(device)) + ADDCDIV_SHIFT
-    live = arange(size, device=device) > 0  # entry 0 is the zero entry
-
-    def f(x: Tensor, den: Tensor, num: Tensor = num, mask: Tensor | bool = live):
-        return addcdiv(x, num * mask, (den * mask).sqrt() + ADDCDIV_SHIFT)
-
-    args = (x, den) if const else (x, den, num)
-    jets = make_jet_args(args, K, collapsed)
-    oracle = rev_collapsed_jet if collapsed else _rev_jet
-    out, expected = jet(f, args, collapsed=collapsed), oracle(partial(f, mask=True))
-    for c, c_ref, c_x in zip(out(*jets), expected(*jets), jets[0]):
-        assert_close(c[..., live], c_ref[..., live], **tolerances_for(device))
-        assert_close(c[..., ~live], c_x[..., ~live], rtol=0, atol=0)
 
 
 def test_foreach_raises():

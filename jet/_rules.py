@@ -10,7 +10,7 @@ from typing import Callable
 from torch import Tensor, ops
 
 from jet import compositions, primitives
-from jet.primitives import JetTuple, _deflinear, _deflinear_first, _defzero
+from jet.primitives import JetTuple, _defcompare, _deflinear, _deflinear_first, _defzero
 
 #: A jet rule: maps a ``JetTuple`` (and any structural args) to its image.
 Rule = Callable[..., JetTuple]
@@ -54,6 +54,7 @@ RULES: dict[Callable, Rule] = {
     # ``x * 2.0`` traces to ``mul.Tensor``; decompositions (e.g. the sdpa math
     # path's ``q * sqrt(scale)``) call the scalar overload directly.
     ops.aten.mul.Scalar: primitives.jet_mul,
+    ops.aten.maximum.default: primitives.jet_maximum,
     ops.aten.mm.default: primitives.jet_mm,
     # Batched matmul: the same bilinear rule (``matmul`` handles the batch dims).
     ops.aten.bmm.default: primitives.jet_mm,
@@ -73,6 +74,7 @@ RULES: dict[Callable, Rule] = {
     ops.aten.embedding.default: primitives.jet_embedding,
     ops.aten.index_put.default: primitives.jet_index_put,
     ops.aten.copy.default: primitives.jet_copy,
+    ops.aten._local_scalar_dense.default: primitives.jet_local_scalar_dense,
     ops.aten.as_strided.default: primitives.jet_as_strided,
     ops.aten.as_strided_scatter.default: primitives.jet_as_strided_scatter,
     # Current torch lowers all scalar division (``x / 2.0``) to this overload;
@@ -85,7 +87,6 @@ RULES: dict[Callable, Rule] = {
     ops.aten.addcdiv.default: compositions.addcdiv,
     ops.aten.lerp.Scalar: compositions.lerp,
     ops.aten.lerp.Tensor: compositions.lerp,
-    ops.aten.maximum.default: compositions.maximum,
     # ``stack(tensors, dim) == cat([unsqueeze(t, dim) for t in tensors], dim)``;
     # decomposed into the registered ``unsqueeze`` and ``cat`` rules.
     ops.aten.stack.default: compositions.stack,
@@ -185,6 +186,7 @@ for _prim in (
 for _prim, _per_tensor in (
     (ops.aten._foreach_add.List, ops.aten.add.Tensor),
     (ops.aten._foreach_add.Scalar, ops.aten.add.Tensor),
+    (ops.aten._foreach_add.Tensor, ops.aten.add.Tensor),
     (ops.aten._foreach_addcdiv.ScalarList, ops.aten.addcdiv.default),
     (ops.aten._foreach_addcmul.Scalar, ops.aten.addcmul.default),
     (ops.aten._foreach_div.ScalarList, ops.aten.div.Tensor),
@@ -196,6 +198,23 @@ for _prim, _per_tensor in (
 ):
     RULES[_prim] = compositions.foreach(_per_tensor)
 
+# Comparisons with a tensor or a number: a constant boolean tensor.
+for _prim in (
+    ops.aten.eq.Tensor,
+    ops.aten.eq.Scalar,
+    ops.aten.ne.Tensor,
+    ops.aten.ne.Scalar,
+    ops.aten.lt.Tensor,
+    ops.aten.lt.Scalar,
+    ops.aten.le.Tensor,
+    ops.aten.le.Scalar,
+    ops.aten.gt.Tensor,
+    ops.aten.gt.Scalar,
+    ops.aten.ge.Tensor,
+    ops.aten.ge.Scalar,
+):
+    RULES[_prim] = _defcompare(_prim)
+
 # Constant-output ops: primal carries the value, coefficients are zero.
 for _prim in (
     ops.aten.zeros_like.default,
@@ -203,5 +222,6 @@ for _prim in (
     ops.aten.empty_like.default,
     ops.aten.fill.Scalar,
     ops.aten.new_zeros.default,
+    ops.aten.detach.default,
 ):
     RULES[_prim] = _defzero(_prim)

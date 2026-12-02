@@ -107,16 +107,6 @@ RULES: dict[Callable, Rule] = {
     ops.aten.hardsigmoid_backward.default: compositions.elementwise_backward(
         primitives._hardsigmoid_derivatives
     ),
-    ops.aten.hardtanh_backward.default: compositions.elementwise_backward(
-        primitives._hardtanh_derivatives
-    ),
-    # The backward never sees ``value`` and the shifted table drops order 0, so
-    # any ``value`` works; pass 0.
-    ops.aten.threshold_backward.default: compositions.elementwise_backward(
-        lambda x0, threshold, K: primitives._threshold_derivatives(
-            x0, threshold, 0.0, K
-        )
-    ),
     ops.aten.gelu_backward.default: compositions.elementwise_backward(
         primitives._gelu_derivatives
     ),
@@ -181,6 +171,8 @@ for _prim in (
     ops.aten.avg_pool2d_backward.default,
     ops.aten._adaptive_avg_pool2d_backward.default,
     ops.aten.max_pool2d_with_indices_backward.default,
+    ops.aten.hardtanh_backward.default,
+    ops.aten.threshold_backward.default,
 ):
     RULES[_prim] = _deflinear_first(_prim)
 

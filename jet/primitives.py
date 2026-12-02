@@ -1761,14 +1761,16 @@ def _deflinear(prim: Callable) -> Callable:
 def _deflinear_first(prim: Callable) -> Callable:
     """Build the jet rule of an op that is linear in its first tensor argument.
 
-    Like :func:`_deflinear`, but the later tensor arguments are read for their
-    shape or integer indices only, never for their values, so a jet among them
-    is replaced by its primal. E.g. ``avg_pool2d_backward(grad_output, self,
-    ...)`` spreads each entry of ``grad_output`` evenly over its window; ``self``
-    only sets the output's shape, so its coefficients cannot affect the result.
-    Contrast ``tanh_backward(grad_output, output) = grad_output * (1 -
-    output**2)``, where ``output``'s coefficients enter the product: not a
-    linear op but a composition.
+    Like :func:`_deflinear`, but the later tensor arguments are read only for
+    what their coefficients cannot change (a shape, integer indices, the piece
+    of a piecewise-linear function), so a jet among them is replaced by its
+    primal. E.g. ``avg_pool2d_backward(grad_output, self, ...)`` spreads each
+    entry of ``grad_output`` evenly over its window; ``self`` only sets the
+    output's shape. ``threshold_backward(grad_output, self, threshold)`` keeps
+    ``grad_output`` where ``self > threshold``, whatever ``self``'s
+    coefficients. Contrast ``tanh_backward(grad_output, output) = grad_output
+    * (1 - output**2)``, where ``output``'s coefficients enter the product:
+    not a linear op but a composition.
     """
 
     def rule(self, *args, **kwargs):

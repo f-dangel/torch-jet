@@ -17,12 +17,31 @@ from typing import Any
 
 from torch import Tensor
 from torch.fx import GraphModule, Interpreter
+from torch.fx.immutable_collections import immutable_dict, immutable_list
 from torch.fx.node import Argument, Target
 from torch.utils._pytree import tree_leaves, tree_map
 
 from jet._rules import RULES
 from jet.primitives import JetTuple, _has_jet_arg, _slot_shape
 from jet.utils import Jet, PyTree
+
+
+def _mutable(tree: PyTree[Jet]) -> PyTree[Jet]:
+    """Replace fx's immutable lists and dicts in an output by ``list`` and ``dict``.
+
+    The interpreter hands back an output's lists and dicts as immutable ones,
+    which cannot be modified or passed back in as an argument.
+    """
+
+    def rebuild(node: Any) -> Any:
+        if isinstance(node, immutable_list):
+            return [_mutable(n) for n in node]
+        if isinstance(node, immutable_dict):
+            return {key: _mutable(n) for key, n in node.items()}
+        return node
+
+    immutable = (immutable_list, immutable_dict)
+    return tree_map(rebuild, tree, is_leaf=lambda x: isinstance(x, immutable))
 
 
 class JetInterpreter(Interpreter):
@@ -57,7 +76,7 @@ class JetInterpreter(Interpreter):
         outputs to the right shapes.
         """
         result = super().run(*args, **kwargs)
-        return self._normalize(result, K, R)
+        return _mutable(self._normalize(result, K, R))
 
     def placeholder(
         self, target: Target, args: tuple[Argument, ...], kwargs: dict[str, Any]
@@ -121,15 +140,9 @@ class JetInterpreter(Interpreter):
         expanded to zero-coefficient jets. Both follow the mode's shape
         contract: standard returns ``K`` zeros of the primal's shape; collapsed
         returns ``K - 1`` zeros of shape ``(R, *S)`` plus one zero of ``S``.
-        Lists and dicts, which the interpreter hands back as fx's immutable
-        variants, are rebuilt as plain ``list`` and ``dict``.
         """
 
-        def _normalize_leaf(node: Any) -> Jet | list | dict:
-            if isinstance(node, list):
-                return [self._normalize(n, K, R) for n in node]
-            if isinstance(node, dict):
-                return {key: self._normalize(n, K, R) for key, n in node.items()}
+        def _normalize_leaf(node: Any) -> Jet:
             if not isinstance(node, JetTuple):
                 node = (node, *[None] * K)  # give a constant K symbolic zeros
             primal, *coeffs = node
@@ -141,9 +154,8 @@ class JetInterpreter(Interpreter):
                 ),
             )
 
-        leaf_types = (JetTuple, Tensor, list, dict)
         return tree_map(
-            _normalize_leaf, result, is_leaf=lambda x: isinstance(x, leaf_types)
+            _normalize_leaf, result, is_leaf=lambda x: isinstance(x, (JetTuple, Tensor))
         )
 
     def _dense_zero(self, primal: Tensor, k: int, K: int, R: int | None) -> Tensor:

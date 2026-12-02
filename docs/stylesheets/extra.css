@@ -16,3 +16,6 @@
   color: var(--md-typeset-a-color);
   border-bottom: none;
 }
+.md-typeset .doc-signature .autorefs:is(:hover, :focus) {
+  color: var(--md-accent-fg-color);
+}

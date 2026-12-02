@@ -55,6 +55,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Docs: types and PyTorch objects on the API page link to the PyTorch and
+  Python documentation
+  ([PR](https://github.com/f-dangel/torch-jet/pull/362)).
 - Docs: fix rendering glitches on the API page and in the examples
   ([PR](https://github.com/f-dangel/torch-jet/pull/359)).
 - A test takes a jet through one SGD or Adam step at a time, with the optimizer

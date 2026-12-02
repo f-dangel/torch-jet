@@ -28,8 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add rules for the `_foreach_*` ops that PyTorch's functional SGD, Adam and
   AdamW kernels use with `foreach=True`
   ([PR](https://github.com/f-dangel/torch-jet/pull/350)).
-- Add rules for `item()` (`aten._local_scalar_dense.default`) and
-  `aten._foreach_add.Tensor`
+- Add a rule for `item()` (`aten._local_scalar_dense.default`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/356)).
 
 ### Fixed/Removed

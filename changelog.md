@@ -52,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
+- The backward of `relu`, `threshold` and `hardtanh` (`relu6`) with a constant
+  `grad_output` and a Taylor-expanded input returns a constant: a following
+  `zeros_like`, or `cat` in collapsed mode, raised an error before. A
+  coefficient of `grad_output` passes through like a cotangent, also at
+  non-finite values
+  ([PR](https://github.com/f-dangel/torch-jet/pull/372)).
 
 ### Internal
 

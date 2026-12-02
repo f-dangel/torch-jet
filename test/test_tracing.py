@@ -17,10 +17,11 @@ such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 """
 
 from pytest import mark, raises
-from torch import matmul, ops, rand, sin, sub, zeros, zeros_like
-from torch.func import functionalize
+from torch import arange, matmul, ops, rand, sin, sub, zeros, zeros_like
+from torch.func import functional_call, functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
-from torch.nn import Linear
+from torch.nn import BatchNorm1d, Embedding, Linear
+from torch.nn.functional import instance_norm
 from torch.testing import assert_close
 
 from jet import jet
@@ -60,6 +61,34 @@ def test_capture_graph_replaces_view():
     assert not any(n.target == ops.aten.view.default for n in mod.graph.nodes)
     assert any(n.target == ops.aten.reshape.default for n in mod.graph.nodes)
     assert_close(mod(x, y), f(x, y))
+
+
+_BATCH_NORM, _EMBEDDING = BatchNorm1d(3, momentum=None), Embedding(5, 3, max_norm=0.5)
+_INDICES = arange(2)
+
+
+def _counter_closed_over(stat, x):
+    """Batch norm in training mode on explicit statistics and its own step counter."""
+    stats = {"running_mean": stat.clone(), "running_var": stat.clone()}
+    return functional_call(_BATCH_NORM, stats, (x,)), stats
+
+
+_WRITES = {
+    "argument": (lambda x: x.mul_(2), (rand(3),)),
+    "batch_norm_counter": (_counter_closed_over, (rand(3), rand(4, 3))),
+    "embedding_max_norm": (lambda x: x * _EMBEDDING(_INDICES), (rand(3),)),
+    "instance_norm_statistics": (
+        lambda x, stat: instance_norm(x, stat.clone(), stat.clone()),
+        (rand(4, 3, 5), rand(3)),
+    ),
+}
+
+
+@mark.parametrize("f, mock_args", _WRITES.values(), ids=_WRITES)
+def test_capture_graph_refuses_writes(f, mock_args):
+    """A write that the tracer leaves in place must raise."""
+    with raises(NotImplementedError, match="keeps the in-place op"):
+        capture_graph(f, mock_args)
 
 
 def test_capture_graph_rejects_non_tuple_mock_args():

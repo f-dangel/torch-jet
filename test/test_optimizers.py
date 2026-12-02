@@ -204,14 +204,20 @@ def test_adam_stepwise(foreach: bool, K: int, collapsed: bool, device: str):
     (m, v, _), (steps,) = init(params)
     mock = (params, m, v, steps, *batches[0])
     jet_step = jet(partial(_adam_step, kernel=kernel), mock, collapsed=collapsed)
-    jet_params, jet_steps = make_jet_args((params, steps), K, collapsed)
-    # The moments and the data start as constants.
     constant = partial(_constant, K=K, collapsed=collapsed)
-    state = (jet_params, *tree_map(constant, (m, v)), jet_steps)
+
+    def step(jet_params: list, jet_m: list, jet_v: list, *constants: list | Tensor):
+        """The jet of one step. Step counts and batch are tensors, not jets."""
+        *state, jet_steps = jet_step(
+            jet_params, jet_m, jet_v, *tree_map(constant, constants)
+        )
+        return (*state, [s for s, *_ in jet_steps])
+
+    jet_args = make_jet_args((params,), K, collapsed)
+    state = (*jet_args, *tree_map(constant, (m, v)), steps)
     for batch in batches:
-        state = jet_step(*state, *tree_map(constant, batch))
+        state = step(*state, *batch)
     train = partial(_train, batches=batches, step=kernel, init=init)
-    *expected, _ = jet(train, (params,), collapsed=collapsed)(jet_params)
-    # A step adds one to each count: its Taylor coefficients stay as they are.
-    expected.append([(s + len(batches), *coeffs) for s, *coeffs in jet_steps])
+    *expected, _ = jet(train, (params,), collapsed=collapsed)(*jet_args)
+    expected.append([s + len(batches) for s in steps])
     assert_close(list(state), expected, **tolerances_for(device))

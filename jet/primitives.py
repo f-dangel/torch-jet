@@ -236,13 +236,12 @@ def _apply_linear(
     """
     out0 = op(self[0]) if primal is None else primal
     K = len(self) - 1
-    vop = vmap(op)
 
     def apply(k: int) -> Tensor | None:
         c = self[k]
         if c is None:
             return None
-        return vop(c) if _is_batched(k, K, self.collapsed) else op(c)
+        return vmap(op)(c) if _is_batched(k, K, self.collapsed) else op(c)
 
     coeffs = tuple(apply(k) for k in range(1, K + 1))
     if isinstance(out0, (tuple, list)):
@@ -1794,7 +1793,6 @@ def _pair_linear(
     storage metadata that a linear re-implementation does not).
     """
     primal = prim if primal is None else primal
-    batched_prim = vmap(prim)
 
     def rule(a: Tensor | JetTuple, b: Tensor | JetTuple) -> JetTuple:
         K = _jet_order(a, b)
@@ -1807,7 +1805,7 @@ def _pair_linear(
                 out.append(None)
                 continue
             batched = _is_batched(k, K, jet.collapsed)
-            op = batched_prim if batched else prim
+            op = vmap(prim) if batched else prim
             out.append(op(_coeff(a, k, batched, R), _coeff(b, k, batched, R)))
         return JetTuple(out, collapsed=jet.collapsed)
 

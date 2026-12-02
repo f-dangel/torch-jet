@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are part of the jet
   ([PR](https://github.com/f-dangel/torch-jet/pull/363),
   [PR](https://github.com/f-dangel/torch-jet/pull/364)).
+- The batch norm rule in eval mode takes running statistics that are jets
+  ([PR](https://github.com/f-dangel/torch-jet/pull/370)).
 
 ### Fixed/Removed
 

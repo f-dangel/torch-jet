@@ -397,9 +397,8 @@ def _bn_variant(
 ) -> dict[str, Any]:
     """Batch norm at ``shape`` (see :func:`_norm_cases`).
 
-    Eval-mode batch norm is affine, so the generic oracle (reverse-mode AD of
-    the fused op) is exact. The running statistics are closed-over plain
-    tensors (never jets), like module buffers. Training mode has none.
+    The running statistics are closed-over plain tensors, like module buffers.
+    Training mode has none.
     """
     C = shape[1]
     stats = lambda kw: (randn(C, **kw), rand(C, **kw) + 0.5)  # noqa: E731
@@ -1397,6 +1396,21 @@ def test_batch_norm_running_statistics_keywords(K: int, collapsed: bool, device:
         return batch_norm(input=x, training=True, momentum=0.3, **stats), stats
 
     config = {"f": lambda _: f, "args_fn": lambda: (rand(4, 3), rand(3), rand(3))}
+    assert_jet_matches_oracle(config, K, collapsed, device)
+
+
+@mark.parametrize("affine", [True, False], ids=["affine", "no_affine"])
+def test_batch_norm_jet_running_statistics(
+    affine: bool, K: int, collapsed: bool, device: str
+):
+    """Eval-mode batch norm on running statistics that are jets matches the oracle.
+
+    They are jets after a training step. This is no primitive case because
+    PyTorch does not differentiate the op w.r.t. them, so its VJP does not trace.
+    """
+    # input, running mean, running variance, and weight and bias if ``affine``
+    args = lambda: (rand(4, 3, 5), randn(3), rand(3) + 0.5, *rand(2 * affine, 3))  # noqa: E731
+    config = {"f": lambda _: batch_norm, "args_fn": args}
     assert_jet_matches_oracle(config, K, collapsed, device)
 
 

@@ -42,8 +42,8 @@ _ = manual_seed(0)  # make deterministic
 # Throughout this example, we will consider a vector-to-scalar function $f: \mathbb{R}^D
 # \to \mathbb{R}, \mathbf{x} \mapsto f(\mathbf{x})$, e.g. a neural network that maps a
 # $D$-dimensional input to a single output.
-# The Laplacian $\Delta f(\mathbf{x})$ of $f$ at $\mathbf{x}$ is the sum of pure second-
-# order partial derivatives, i.e. the Hessian trace
+# The Laplacian $\Delta f(\mathbf{x})$ of $f$ at $\mathbf{x}$ is the sum of pure
+# second-order partial derivatives, i.e. the Hessian trace
 # $$
 # \Delta f(\mathbf{x})
 # := \sum_{d=1}^D
@@ -361,8 +361,8 @@ assert hessian_trace_laplacian.allclose(lap_collapsed(*in_spec.flatten_up_to((x,
 #
 # In the following, we will compare three implementations, like in the paper:
 #
-# 1. **Nested first-order AD:** Computes the Hessian with `torch.func` (forward-
-#    over-reverse mode AD), then traces it.
+# 1. **Nested first-order AD:** Computes the Hessian with `torch.func`
+#    (forward-over-reverse mode AD), then traces it.
 #
 # 2. **Standard Taylor mode:** Computes each Hessian diagonal element with a 2-jet,
 #    then sums the results.

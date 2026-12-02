@@ -244,10 +244,9 @@ else:
 # argument per argument of $f$. Each argument bundles its primal with its Taylor
 # coefficients as a tuple ``(x_0, x_1, ..., x_K)``.
 #
-# .. note::
+#!!! note "Comparison with JAX's Taylor mode"
 #
-#    **Comparison with JAX's Taylor mode.**
-#    `JAX's jet <https://docs.jax.dev/en/latest/jax.experimental.jet.html>`_
+#    [JAX's jet](https://docs.jax.dev/en/latest/jax.experimental.jet.html)
 #    uses the signature ``jet(fun, primals, series)`` where ``primals`` and
 #    ``series`` are kept as *separate* arguments. ``torch-jet`` instead bundles
 #    each primal with its Taylor coefficients into a single ``(x_0, x_1, ...)``

@@ -45,6 +45,8 @@ plugins:
                       docstring_section_style: list
                       merge_init_into_class: true
                       line_length: 88
+                      docstring_options:
+                          returns_multiple_items: false
     - gallery:
           conf_script: docs/gallery_conf.py
           examples_dirs: docs/examples
@@ -52,5 +54,4 @@ plugins:
           matplotlib_animations: true
     - search
 extra_javascript:
-    - javascripts/mathjax.js # LaTeX math
     - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js # LaTeX math

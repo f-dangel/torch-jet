@@ -78,7 +78,7 @@ def capture_graph(
     """Capture the compute graph of ``f`` as a ``GraphModule``.
 
     The returned ``GraphModule``'s ``forward`` takes the flat tensor leaves
-    of ``mock_args`` as positional arguments -- ``make_fx`` cannot trace
+    of ``mock_args`` as positional arguments — ``make_fx`` cannot trace
     through pytree containers, so ``mock_args`` is flattened and ``f`` is
     traced over those flat leaves. To call the captured graph with ``f``'s
     original pytree shape, use the second return value, ``in_spec``, to
@@ -89,7 +89,7 @@ def capture_graph(
     out = mod(*in_spec.flatten_up_to(args))
     ```
 
-    Output structure is passed through unchanged -- whatever ``f`` returns
+    Output structure is passed through unchanged — whatever ``f`` returns
     (single tensor, tuple, dict, arbitrary pytree), ``make_fx``'s pytree
     codegen reconstructs on each call.
 
@@ -149,7 +149,7 @@ def freeze(
 ) -> Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]]:
     """Trace ``f`` once on ``args`` and return a callable on the same pytree.
 
-    The callable returned by :func:`jet.jet` interprets the captured graph of
+    The callable returned by [`jet.jet`][jet.jet] interprets the captured graph of
     ``f`` node by node at call time, so the Taylor order, the number of
     directions, and the leaf shapes may change between calls. Dynamo cannot
     trace that interpreter, so ``torch.compile`` does not work on it. This
@@ -160,7 +160,7 @@ def freeze(
     Everything is fixed at trace time: the pytree structure of ``args`` (for
     jet arguments: the order ``K``, the direction count ``R``, and collapsed
     or not), and every leaf's shape, dtype, and device. A ``None`` leaf (a
-    jet's symbolic-zero coefficient, see :func:`jet.jet`) must be ``None`` at
+    jet's symbolic-zero coefficient, see [`jet.jet`][jet.jet]) must be ``None`` at
     call time too. Calling the frozen function with different arguments
     raises. The plain jet callable stays flexible.
 

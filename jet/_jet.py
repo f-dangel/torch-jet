@@ -27,7 +27,7 @@ def jet(
     ``collapsed`` flag selects between two propagation regimes (the
     coefficient shape contract for each mode is given below); to freeze the
     order into an FX ``GraphModule`` (e.g. for graph passes like CSE), apply
-    :func:`capture_graph` to the returned callable yourself.
+    [`capture_graph`][jet.capture_graph] to the returned callable yourself.
 
     - **standard mode** (``collapsed=False``): every coefficient ``c_k`` has
       the primal's shape ``S``.

@@ -81,7 +81,7 @@ def laplacian(
     Returns:
         A plain Python callable ``lap_f(*args)`` that maps ``x → lap(f(x))``.
         To bake the operator into an FX ``GraphModule`` (for graph passes,
-        ``torch.compile``, etc.), apply :func:`capture_graph` yourself.
+        ``torch.compile``, etc.), apply [`capture_graph`][jet.capture_graph] yourself.
 
     Examples:
         >>> from torch import manual_seed, rand, zeros

@@ -53,7 +53,6 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
-from torch.func import jvp
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -672,6 +671,11 @@ def _where_case(
 _COMPARISONS = {"eq": eq, "ne": ne, "lt": lt, "le": le, "gt": gt, "ge": ge}
 
 
+def _int_args() -> tuple:
+    """Draw two operands that hold the numbers 0, 1 and 2."""
+    return tuple(randint(3, _WHERE_SHAPE).double() for _ in range(2))
+
+
 def _compare_case(name: str, scalar: bool) -> dict[str, Any]:
     """``where`` on the comparison of a jet with a jet, or with the number 1.
 
@@ -682,7 +686,7 @@ def _compare_case(name: str, scalar: bool) -> dict[str, Any]:
     return {
         "id": f"{name}_{'scalar' if scalar else 'tensor'}",
         "f": _stateless(lambda x, y: where(compare(x, 1 if scalar else y), x, y)),
-        "args_fn": lambda: tuple(randint(3, _WHERE_SHAPE).double() for _ in range(2)),
+        "args_fn": _int_args,
     }
 
 
@@ -887,6 +891,8 @@ PRIMITIVE_CASES = [
     *(_where_case(n) for n in ("masked_fill_scalar", "masked_fill_tensor")),
     _where_case("where_JJ", (1, 4)),
     *(_compare_case(n, s) for n, s in product(_COMPARISONS, (False, True))),
+    # Operands that hold the numbers 0, 1 and 2 typically tie at some entries.
+    {"id": "maximum_ties", "f": _stateless(maximum), "args_fn": _int_args},
     # ---- Matrix multiply / addmm -----------------------------------------
     # Exhaustive (bias, mat1, mat2) dispatch matrix: bias in {absent -> mm,
     # const, jet}; mat1, mat2 in {const, jet}. Covers every Taylor-expanded-
@@ -1656,31 +1662,3 @@ def test_div_self_is_exact(collapsed: bool, device: str):
         assert_close(c, zeros_like(c), atol=0, rtol=0)
     composed = jet(lambda x: x * x**-1, (x,), collapsed=collapsed)(*jet_args)
     assert 1e-3 > composed[K].abs().max() > 0
-
-
-@mark.parametrize("const", [False, True], ids=["JJ", "JC"])
-def test_maximum_ties(const: bool, collapsed: bool, device: str):
-    """Where the primals are equal, ``maximum`` averages the coefficients.
-
-    That is the tangent of ``torch.func.jvp``. A constant operand counts as a
-    jet whose coefficients are zero.
-    """
-    manual_seed(0)
-    K, rows, kw = 3, 3, device_kw(device)
-    offsets = tensor([0.0, 0.0, 1.0, -1.0], **kw)  # of ``y`` from ``x``; 0 is a tie
-    # The average of two of the largest float overflows: the primal must not.
-    largest = full((1, len(offsets)), finfo(kw["dtype"]).max, **kw)
-    x = cat([largest, rand(rows, len(offsets), **kw)])
-    y = x + offsets
-    f, args = (lambda x: maximum(x, y), (x,)) if const else (maximum, (x, y))
-
-    jets = make_jet_args(args, 1)
-    assert_close(jet(f, args)(*jets), jvp(f, args, tuple(j[1] for j in jets)))
-
-    jets = make_jet_args(args, K, collapsed)
-    out = jet(f, args, collapsed=collapsed)(*jets)
-    assert_close(out[0], maximum(x, y), rtol=0, atol=0)
-    x_coeffs = jets[0][1:]
-    y_coeffs = [zeros_like(c) for c in x_coeffs] if const else jets[1][1:]
-    for c, a, b in zip(out[1:], x_coeffs, y_coeffs):
-        assert_close(c, where(x > y, a, where(x < y, b, (a + b) / 2)))

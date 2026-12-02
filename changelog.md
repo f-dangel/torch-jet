@@ -58,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coefficient of `grad_output` passes through like a cotangent, also at
   non-finite values
   ([PR](https://github.com/f-dangel/torch-jet/pull/372)).
+- Jets of `relu`, `threshold` and `hardtanh` (`relu6`) agree with
+  `torch.func.jvp` at a NaN primal and for a non-finite coefficient where the
+  function is flat, and take fewer operations per call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/373)).
 
 ### Internal
 

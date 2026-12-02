@@ -69,7 +69,6 @@ from torch.nn.functional import (
     hardsigmoid,
     hardswish,
     hardtanh,
-    instance_norm,
     interpolate,
     layer_norm,
     log_softmax,
@@ -1422,15 +1421,17 @@ def test_batch_norm_momentum_none_raises():
 def test_batch_norm_training_raises(collapsed: bool, device: str):
     """A fused op in training mode with running statistics must raise clearly.
 
-    The rule would not update them, as the op does in place. Instance norm
-    reaches the op without ``F.batch_norm``, which a trace writes out.
+    The rule would not update them, as the op does in place. Called directly,
+    the op is not written out, as it is in ``F.batch_norm``.
     """
     manual_seed(0)
     kw = device_kw(device)
     x, running_mean, running_var = rand(4, 3, 5, 5, **kw), rand(3, **kw), rand(3, **kw)
 
     def f(x):
-        return instance_norm(x, running_mean, running_var)
+        # no weight and bias, training mode, default ``momentum`` and ``eps``
+        args = (None, None, running_mean, running_var, True, 0.1, 1e-5, True)
+        return ops.aten.batch_norm(x, *args)
 
     jet_args = make_jet_args((x,), 2, collapsed=collapsed)
     with raises(NotImplementedError, match="does not update running statistics"):

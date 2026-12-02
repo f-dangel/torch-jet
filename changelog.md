@@ -60,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
+- A function that writes in place into one of its arguments or into a tensor
+  it closes over (the weight of `Embedding(max_norm=...)`, a batch norm's step
+  counter) raises when it is traced. Such a write used to run on every call
+  of the jet, or to raise only there
+  ([PR](https://github.com/f-dangel/torch-jet/pull/365)).
 
 ### Internal
 

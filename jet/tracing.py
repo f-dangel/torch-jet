@@ -173,7 +173,7 @@ def capture_graph(
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
         NotImplementedError: If ``f`` turns a tensor that depends on its
-            arguments into a Python number.
+            arguments into a Python number, or if the trace keeps an in-place op.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -204,6 +204,7 @@ def capture_graph(
             "mode with momentum=None does (1 / num_batches_tracked)."
         ) from e
     _replace_ops(mod)
+    _assert_functional(mod)
     mod.graph.eliminate_dead_code()
     mod.recompile()
     return mod, in_spec
@@ -344,3 +345,26 @@ def _replace_ops(mod: GraphModule) -> None:
     for node in mod.graph.nodes:
         if node.op == "call_function" and node.target in _REPLACEMENTS:
             node.target = _REPLACEMENTS[node.target]
+
+
+def _assert_functional(mod: GraphModule) -> None:
+    """Refuse a graph in which an in-place op is left.
+
+    The tracer turns writes into values of the graph. One that it leaves, e.g.
+    into a tensor that the function closes over, would run on each call and would
+    not be differentiated.
+
+    Args:
+        mod: The graph module to check.
+
+    Raises:
+        NotImplementedError: If the schema of a node's op is mutable.
+    """
+    for node in mod.graph.nodes:
+        if getattr(getattr(node.target, "_schema", None), "is_mutable", False):
+            raise NotImplementedError(
+                f"The trace keeps the in-place op {node.target}, which a jet does "
+                "not run. If the function writes into an argument or into a tensor "
+                "it closes over, pass that tensor as an argument, clone it, write "
+                "into the clone, and return it."
+            )

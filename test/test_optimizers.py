@@ -144,10 +144,11 @@ def _adam_step(
     return params, m, v, steps
 
 
-def _constant(t: Tensor, K: int, collapsed: bool) -> tuple[Tensor, ...]:
-    """Turn ``t`` into a jet whose Taylor coefficients are zero."""
-    (jet_t,) = make_jet_args((t,), K, collapsed)
-    return (t, *map(zeros_like, jet_t[1:]))
+def _constant(t: Tensor, like: tuple[Tensor, ...]) -> tuple[Tensor, ...]:
+    """Turn ``t`` into a jet with zero coefficients, in the order and mode of ``like``."""
+    # A collapsed coefficient has a leading dimension for the directions.
+    leading = [c.shape[: c.ndim - like[0].ndim] for c in like[1:]]
+    return (t, *(t.new_zeros((*lead, *t.shape)) for lead in leading))
 
 
 def _assert_jet_matches(
@@ -207,7 +208,8 @@ def test_adam_stepwise(
     (m, v, _), (steps,) = init(params)
     mock = (params, m, v, steps, *batches[0])
     jet_step = jet(partial(_adam_step, kernel=kernel), mock, collapsed=collapsed)
-    constant = partial(_constant, K=K, collapsed=collapsed)
+    jet_args = make_jet_args((params,), K, collapsed)
+    constant = partial(_constant, like=jet_args[0][0])
 
     def step(jet_params: list, jet_m: list, jet_v: list, *constants: list | Tensor):
         """The jet of one step. Step counts and batch are tensors, not jets."""
@@ -216,7 +218,6 @@ def test_adam_stepwise(
         )
         return (*state, [s for s, *_ in jet_steps])
 
-    jet_args = make_jet_args((params,), K, collapsed)
     state = (*jet_args, *tree_map(constant, (m, v)), steps)
     if frozen:
         step = freeze(step, (*state, *batches[0]))

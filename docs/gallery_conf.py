@@ -10,7 +10,7 @@ from mkdocs_gallery.gen_gallery import DefaultResetArgv
 from mkdocs_gallery.sorting import FileNameSortKey
 
 # Keep deprecation warnings raised inside PyTorch out of the examples' output
-filterwarnings("ignore", category=FutureWarning, module="torch")
+filterwarnings("ignore", category=FutureWarning, module=r"torch(\.|$)")
 
 # See
 # https://sphinx-gallery.github.io/stable/_modules/sphinx_gallery/gen_gallery.html

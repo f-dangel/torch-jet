@@ -1139,7 +1139,7 @@ def jet_maximum(self: Tensor | JetTuple, other: Tensor | JetTuple) -> JetTuple:
     weight = ((a > b) + 0.5 * (a == b)).to(primal.dtype)
 
     def scale(c: Tensor, w: Tensor) -> Tensor:
-        """``w * c``, but 0 where ``w`` is 0 even if ``c`` is not finite, like jvp."""
+        """``w * c``, but 0 where ``w`` is 0, even if ``c`` is not finite."""
         return (w * c).masked_fill(w == 0, 0.0)
 
     scaled = [

@@ -77,8 +77,9 @@ def capture_graph(
 ) -> tuple[GraphModule, TreeSpec]:
     """Capture the compute graph of ``f`` as a ``GraphModule``.
 
-    The returned ``GraphModule``'s ``forward`` takes the flat tensor leaves
-    of ``mock_args`` as positional arguments — ``make_fx`` cannot trace
+    The returned [`GraphModule`][torch.fx.GraphModule]'s ``forward`` takes the flat
+    tensor leaves of ``mock_args`` as positional arguments —
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx] cannot trace
     through pytree containers, so ``mock_args`` is flattened and ``f`` is
     traced over those flat leaves. To call the captured graph with ``f``'s
     original pytree shape, use the second return value, ``in_spec``, to
@@ -100,8 +101,9 @@ def capture_graph(
     the ``view``, whereas ``reshape`` views where it can and copies otherwise.
 
     Args:
-        f: Callable to trace (plain function, ``nn.Module``, ``GraphModule``,
-            etc.). May accept pytrees of tensors as positional args.
+        f: Callable to trace (plain function, [`nn.Module`][torch.nn.Module],
+            ``GraphModule``, etc.). May accept pytrees of tensors as positional
+            args.
         mock_args: Mock inputs (pytrees of tensors) matching ``f``'s positional
             args, provided as a tuple. Only shapes and dtypes matter, so the
             same tensor may be passed for several arguments.
@@ -152,8 +154,8 @@ def freeze(
     The callable returned by [`jet.jet`][jet.jet] interprets the captured graph of
     ``f`` node by node at call time, so the Taylor order, the number of
     directions, and the leaf shapes may change between calls. Dynamo cannot
-    trace that interpreter, so ``torch.compile`` does not work on it. This
-    helper captures the graph of the jet computation for one fixed set of
+    trace that interpreter, so [`torch.compile`][torch.compile] does not work on it.
+    This helper captures the graph of the jet computation for one fixed set of
     arguments and wraps it in a callable that takes the same pytree, which
     ``torch.compile`` handles.
 

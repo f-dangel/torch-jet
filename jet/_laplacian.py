@@ -52,7 +52,7 @@ def laplacian(
             (default), uses the collapsed dispatch path
             (``JetInterpreter(..., collapsed=True)``) that directly propagates
             the summed second-order coefficient. If ``False``, propagates full
-            2-jets over all directions via ``vmap`` and sums afterward.
+            2-jets over all directions via [`vmap`][torch.func.vmap] and sums afterward.
             Collapsed mode is the more efficient default: propagating the
             summed coefficient moves smaller tensors through the graph.
         randomization: Optional tuple containing the distribution type and number
@@ -80,8 +80,9 @@ def laplacian(
 
     Returns:
         A plain Python callable ``lap_f(*args)`` that maps ``x → lap(f(x))``.
-        To bake the operator into an FX ``GraphModule`` (for graph passes,
-        ``torch.compile``, etc.), apply [`capture_graph`][jet.capture_graph] yourself.
+        To bake the operator into an FX [`GraphModule`][torch.fx.GraphModule] (for
+        graph passes, [`torch.compile`][torch.compile], etc.), apply
+        [`capture_graph`][jet.capture_graph] yourself.
 
     Examples:
         >>> from torch import manual_seed, rand, zeros

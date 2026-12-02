@@ -36,12 +36,16 @@ plugins:
         default_handler: python
         handlers:
             python:
+                inventories:
+                    - https://docs.python.org/3/objects.inv
+                    - https://docs.pytorch.org/docs/stable/objects.inv
                 options:
                       show_root_heading: true
                       show_source: true
                       show_bases: true
                       show_signature_annotations: true
                       separate_signature: true
+                      signature_crossrefs: true
                       docstring_section_style: list
                       merge_init_into_class: true
                       line_length: 88

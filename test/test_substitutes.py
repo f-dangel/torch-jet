@@ -87,10 +87,11 @@ _NORMS = {layer_norm: ((2, 8), (8,)), batch_norm: ((8, 3), *[None] * 4, True)}
 
 @mark.parametrize("norm", _NORMS, ids=lambda norm: norm.__name__)
 def test_norm_third_derivative(norm: Callable, device: str):
-    """A normalization's third derivative is wrong on every device; its substitute's is not.
+    """PyTorch's third derivative of a normalization is unusable; its substitute's is not.
 
-    pytorch/pytorch#175754 and pytorch/pytorch#186256. An upstream fix raises on
-    the third derivative instead of returning a wrong value.
+    ``layer_norm`` returns a wrong value (pytorch/pytorch#175754). ``batch_norm``
+    in training mode returns a wrong value on older releases and raises on
+    current ones (pytorch/pytorch#186256).
 
     Without affine parameters, ``norm(x).sum()`` is identically zero, so
     its third directional derivative must vanish.
@@ -110,6 +111,7 @@ def test_norm_third_derivative(norm: Callable, device: str):
     with raises((AssertionError, RuntimeError), match=r"not close|3rd\+ order"):
         assert_close(third_directional(norm), zeros((), **kw))
     substitute = DifferentiableSubstitutes.SUBSTITUTES[norm]
+    assert_close(substitute(x, *args), norm(x, *args))
     assert_close(third_directional(substitute), zeros((), **kw))
 
 

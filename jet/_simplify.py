@@ -6,6 +6,8 @@ from torch.fx import Graph
 def common_subexpression_elimination(graph: Graph) -> bool:
     """Replace duplicate subexpressions with a single node.
 
+    Random and in-place operations are never merged.
+
     Args:
         graph: The graph to be optimized.
 
@@ -33,6 +35,8 @@ def common_subexpression_elimination(graph: Graph) -> bool:
     replaced = False
 
     for node in list(graph.nodes):
+        if node.is_impure():  # a random draw or a write: two calls are not one
+            continue
         node_hash = (node.op, node.target, node.args, node.kwargs)
         if node_hash in nodes:
             node.replace_all_uses_with(nodes[node_hash])

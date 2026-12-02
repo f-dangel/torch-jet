@@ -1134,22 +1134,13 @@ def jet_maximum(self: Tensor | JetTuple, other: Tensor | JetTuple) -> JetTuple:
         The value and its Taylor coefficients.
     """
     a, b = _primal(self), _primal(other)
-    primal = maximum(a, b)
-    # The weight of ``self``'s coefficients: 1 where it is larger, 0.5 at a tie.
-    weight = ((a > b) + 0.5 * (a == b)).to(primal.dtype)
+    tie, larger = a == b, a > b
 
-    def scale(c: Tensor, w: Tensor) -> Tensor:
-        """``w * c``, but 0 where ``w`` is 0, even if ``c`` is not finite."""
-        return (w * c).masked_fill(w == 0, 0.0)
+    def pick(s: Tensor, o: Tensor) -> Tensor:
+        """One coefficient from those of the operands. No product: no ``0 * inf``."""
+        return where(tie, (s + o) / 2, where(larger, s, o))
 
-    scaled = [
-        _apply_linear(t, partial(scale, w=w), primal=primal)
-        for t, w in ((self, weight), (other, 1 - weight))
-        if isinstance(t, JetTuple)
-    ]
-    if len(scaled) == 1:  # one operand is a constant: nothing to add
-        return scaled[0]
-    return _pointwise(*scaled, add, lambda c: c, primal=primal)
+    return _pair_linear(pick, primal=maximum)(self, other)
 
 
 def jet_addcmul(self: JetTuple, tensor1: JetTuple, tensor2: JetTuple) -> JetTuple:

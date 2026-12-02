@@ -1,7 +1,7 @@
 """Test simplification mechanism on compute graphs."""
 
 import torch
-from torch import Tensor, arange, manual_seed, randn_like
+from torch import Tensor, arange, manual_seed, randn_like, signbit
 from torch.fx import Graph
 from torch.testing import assert_close
 
@@ -84,3 +84,22 @@ def test_common_subexpression_elimination_keeps_random_draws():
     f_x = f(x)
     manual_seed(0)
     assert_close(f_x, f_traced(x))
+
+
+def test_common_subexpression_elimination_keeps_unequal_constants():
+    """Test that constants which only compare equal in Python are not merged."""
+
+    def f(x: Tensor) -> tuple[Tensor, ...]:
+        # 1 == 1.0, but the sums differ in dtype; 0.0 == -0.0, but the products in sign
+        return x + 1, x + 1.0, x * 0.0, x * -0.0
+
+    x = arange(10)
+
+    f_traced, _ = capture_graph(f, (x,))
+    f_x = f_traced(x)
+    common_subexpression_elimination(f_traced.graph)
+    f_traced.recompile()
+
+    for before, after in zip(f_x, f_traced(x)):
+        assert_close(before, after)  # compares the dtypes, too
+        assert signbit(before).equal(signbit(after))

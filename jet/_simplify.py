@@ -37,7 +37,9 @@ def common_subexpression_elimination(graph: Graph) -> bool:
     for node in list(graph.nodes):
         if node.is_impure():  # a random draw or a write: two calls are not one
             continue
-        node_hash = (node.op, node.target, node.args, node.kwargs)
+        # ``repr`` separates constants that compare equal: 1 and 1.0, 0.0 and -0.0
+        arguments = (node.args, node.kwargs)
+        node_hash = (node.op, node.target, *arguments, repr(arguments))
         if node_hash in nodes:
             node.replace_all_uses_with(nodes[node_hash])
             replaced = True

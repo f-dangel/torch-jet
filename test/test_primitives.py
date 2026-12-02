@@ -150,7 +150,7 @@ _PRODUCTS = {"mm": ("L", "R"), "bmm": ("L3", "R3"), "mv": ("L", "V"), "dot": ("V
 
 
 def _matmul_case(
-    bias: str, mat1: str, mat2: str, bias_shape: str, op: str = "mm"
+    bias: str, mat1: str, mat2: str, bias_shape: str, op: str
 ) -> dict[str, Any]:
     """Build one ``{id, f, args_fn}`` case for a ``(bias, mat1, mat2)`` combo.
 
@@ -200,7 +200,7 @@ def _matmul_cases() -> list[dict[str, Any]]:
         if "J" not in (bias, mat1, mat2):
             continue  # no jet operand -> nothing to differentiate
         for shape in ["full", "bcast"] if bias == "J" else ["full"]:
-            cases.append(_matmul_case(bias, mat1, mat2, shape))
+            cases.append(_matmul_case(bias, mat1, mat2, shape, "mm"))
     for op, (mat1, mat2) in product(["bmm", "mv", "dot"], ["CJ", "JC", "JJ"]):
         cases.append(_matmul_case("N", mat1, mat2, "full", op))
     return cases

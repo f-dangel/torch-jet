@@ -158,7 +158,9 @@ def foreach(op: Callable) -> Callable[..., tuple]:
     """Build the rule of a ``_foreach_*`` op that applies ``op`` to every list entry.
 
     Entry ``i`` of the output is ``op``'s rule on entry ``i`` of each list
-    argument and on the other arguments as they are.
+    argument and on the other arguments as they are. A foreach op takes ``op``'s
+    keyword-only arguments by position (``value`` of ``addcdiv``); they are
+    passed on by name.
 
     Args:
         op: The per-tensor op, e.g. ``aten.neg`` for ``aten._foreach_neg``.
@@ -167,6 +169,8 @@ def foreach(op: Callable) -> Callable[..., tuple]:
         The rule. It raises a ``ValueError`` if its list arguments differ in length.
     """
     rule = _rule(op)
+    keywords = [arg.name for arg in op._schema.arguments if arg.kwarg_only]
+    positional = len(op._schema.arguments) - len(keywords)
 
     def run(*args: object, **kwargs: object) -> tuple[Tensor | JetTuple, ...]:
         lengths = {len(a) for a in (*args, *kwargs.values()) if isinstance(a, list)}
@@ -177,7 +181,10 @@ def foreach(op: Callable) -> Callable[..., tuple]:
             def pick(a: object) -> object:
                 return a[i] if isinstance(a, list) else a
 
-            return rule(*map(pick, args), **{k: pick(v) for k, v in kwargs.items()})
+            picked = list(map(pick, args))
+            named = dict(zip(keywords, picked[positional:]))
+            named |= {k: pick(v) for k, v in kwargs.items()}
+            return rule(*picked[:positional], **named)
 
         # A tuple, not a list: the ``getitem`` that follows must run natively.
         return tuple(map(entry, range(*lengths)))

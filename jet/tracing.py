@@ -108,7 +108,9 @@ def _batch_norm(
 class _WriteOut(TorchFunctionMode):
     """Replace ``F.batch_norm`` by :func:`_batch_norm` while a function is traced."""
 
-    def __torch_function__(self, func, types, args=(), kwargs=None):
+    def __torch_function__(
+        self, func: Callable, types: list, args: tuple = (), kwargs: dict | None = None
+    ) -> Any:
         """Dispatch ``func``, swapping ``F.batch_norm`` for :func:`_batch_norm`."""
         return (_batch_norm if func is batch_norm else func)(*args, **(kwargs or {}))
 

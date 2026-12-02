@@ -49,8 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
-- A test takes a jet through one Adam step at a time, with the optimizer state
-  passed in and out
+- A test takes a jet through one SGD or Adam step at a time, with the optimizer
+  state passed in and out
   ([PR](https://github.com/f-dangel/torch-jet/pull/352)).
 - Tests take jets through a training loop with PyTorch's functional Adam and
   AdamW kernels `torch.optim.adam.adam` and `torch.optim.adamw.adamw` (weight

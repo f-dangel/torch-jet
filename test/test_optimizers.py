@@ -19,6 +19,7 @@ from torch.optim.adam import adam
 from torch.optim.adamw import adamw
 from torch.optim.sgd import sgd
 from torch.testing import assert_close
+from torch.utils._pytree import tree_map
 
 from jet import jet
 from jet._jet import _rev_jet
@@ -132,6 +133,22 @@ def _train(params: list[Tensor], batches: list, step: Callable, init: Callable):
     return params, *([s for s in entry if s is not None] for entry in state)
 
 
+def _step(
+    params: list, state: tuple, constants: tuple, x: Tensor, y: Tensor, kernel: Callable
+):
+    """One step of ``kernel``: the new parameters, state and constants."""
+    params, state, constants = tree_map(Tensor.clone, (params, state, constants))
+    kernel(params, grad(_loss)(params, x, y), *state, *constants)
+    return params, state, constants
+
+
+def _constant(t: Tensor, like: tuple[Tensor, ...]) -> tuple[Tensor, ...]:
+    """Turn ``t`` into a jet with zero coefficients, in the order and mode of ``like``."""
+    # In collapsed mode, all coefficients but the last lead with the directions.
+    leading = [c.shape[: c.ndim - like[0].ndim] for c in like[1:]]
+    return (t, *(t.new_zeros((*lead, *t.shape)) for lead in leading))
+
+
 def _assert_jet_matches(
     kernel: Callable,
     ref: Callable,
@@ -175,3 +192,45 @@ def test_adam(
     kernel = partial(kernel, foreach=foreach, **hyper)
     init = partial(_adam_state, amsgrad=hyper["amsgrad"])
     _assert_jet_matches(kernel, ref, init, K, collapsed, device)
+
+
+#: The kernels that are also traced one step at a time, and what builds their state.
+STEPWISE = {
+    "sgd": (partial(sgd, **SGD_CASES["momentum"]), partial(_sgd_state, zero_bufs=True)),
+    "adam": (partial(adam, **ADAM), partial(_adam_state, amsgrad=False)),
+}
+
+
+@FOREACH
+@mark.parametrize("kernel, init", STEPWISE.values(), ids=STEPWISE)
+@mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
+def test_stepwise(
+    foreach: bool,
+    kernel: Callable,
+    init: Callable,
+    K: int,
+    collapsed: bool,
+    device: str,
+):
+    """A step traced once and called on its own outputs matches the whole loop."""
+    (params, batches), kernel = _setup(device), partial(kernel, foreach=foreach)
+    state, constants = init(params)
+    mock = (params, state, constants, *batches[0])
+    jet_step = jet(partial(_step, kernel=kernel), mock, collapsed=collapsed)
+    jet_args = make_jet_args((params,), K, collapsed)
+    constant = partial(_constant, like=jet_args[0][0])
+
+    def step(jet_params: list, jet_state: tuple, *constants: tuple | Tensor):
+        """The jet of one step. Constants and batch are tensors, not jets."""
+        *out, jet_constants = jet_step(
+            jet_params, jet_state, *tree_map(constant, constants)
+        )
+        return (*out, tuple([c for c, *_ in group] for group in jet_constants))
+
+    args = (*jet_args, tree_map(constant, state), constants)
+    for batch in batches:
+        args = step(*args, *batch)
+    train = partial(_train, batches=batches, step=kernel, init=init)
+    expected = jet(train, (params,), collapsed=collapsed)(*jet_args)
+    assert_close((args[0], *args[1]), expected, **tolerances_for(device))
+    assert_close(args[2], tree_map(lambda c: c + len(batches), constants))

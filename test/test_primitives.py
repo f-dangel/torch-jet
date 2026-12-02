@@ -893,6 +893,12 @@ PRIMITIVE_CASES = [
     *(_where_case(n) for n in ("masked_fill_scalar", "masked_fill_tensor")),
     _where_case("where_JJ", (1, 4)),
     *(_compare_case(n, s) for n, s in product(_COMPARISONS, (False, True))),
+    # ``item()``: the number of the sum scales ``x`` as a constant.
+    {
+        "id": "item",
+        "f": _stateless(lambda x: x * x.sum().item()),
+        "args_fn": lambda: (rand(3),),
+    },
     # Operands that hold the numbers 0, 1 and 2 typically tie at some entries.
     {"id": "maximum_ties", "f": _stateless(maximum), "args_fn": _int_args},
     # ---- Matrix multiply / addmm -----------------------------------------

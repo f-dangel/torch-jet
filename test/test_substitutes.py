@@ -113,6 +113,19 @@ def test_norm_third_derivative(norm: Callable, device: str):
     assert_close(third_directional(substitute), zeros((), **kw))
 
 
+def test_batch_norm_running_statistics_gradient(device: str):
+    """``batch_norm`` has no derivative w.r.t. its running statistics; its substitute has."""
+    manual_seed(0)
+    kw = device_kw(device)
+    x, var, eps = rand(4, 3, **kw), rand(3, **kw), 0.5
+    mean = rand(3, requires_grad=True, **kw)
+    with raises(RuntimeError, match="not differentiable with respect to argument"):
+        batch_norm(x, mean, var, eps=eps)
+    with DifferentiableSubstitutes():
+        (g,) = grad(batch_norm(x, mean, var, eps=eps).sum(), mean)
+    assert_close(g, -x.shape[0] * (var + eps).rsqrt())
+
+
 def test_embedding_padding_idx_gradient(device: str):
     """``embedding`` and its substitute zero the ``padding_idx`` row's gradient.
 

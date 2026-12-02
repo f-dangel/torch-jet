@@ -85,17 +85,22 @@ def _batch_norm(
     momentum=0.1,
     eps=1e-5,
 ) -> Tensor:
-    """``batch_norm`` on batch statistics, from its definition (pytorch/pytorch#186256)."""
+    """``batch_norm`` from its definition.
+
+    The fused op's third derivative is wrong in training mode
+    (pytorch/pytorch#186256), and it has none w.r.t. its running statistics.
+    """
+    x = input.transpose(0, 1)  # channels first
+    shape = (-1, *(1,) * (x.ndim - 1))
+    weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
     if not training and running_mean is not None:
-        stats = (running_mean, running_var)
-        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
-    # Layer norm over all but the channel dim, which is swapped to the front.
-    x = input.transpose(0, 1)
+        out = (x - running_mean.view(shape)) * (running_var.view(shape) + eps).rsqrt()
+        out = out if weight is None else out * weight
+        return (out if bias is None else out + bias).transpose(0, 1)
     if running_mean is not None:  # the op's update, with its derivatives
         running_mean.copy_(running_mean.lerp(x.flatten(1).mean(1), momentum))
         running_var.copy_(running_var.lerp(x.flatten(1).var(1), momentum))
-    shape = (-1, *(1,) * (x.ndim - 1))
-    weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
+    # Layer norm over all but the channel dim.
     return _layer_norm(x, x.shape[1:], weight, bias, eps).transpose(0, 1)
 
 
@@ -178,7 +183,8 @@ class DifferentiableSubstitutes(TorchFunctionMode):
         # ``native_layer_norm``'s third derivative is wrong on every device
         # (pytorch/pytorch#175754; the pending fix raises instead).
         layer_norm: _layer_norm,
-        # So is ``batch_norm``'s in training mode (pytorch/pytorch#186256).
+        # So is ``batch_norm``'s in training mode (pytorch/pytorch#186256). The
+        # op has no derivative w.r.t. its running statistics.
         batch_norm: _batch_norm,
         # Autograd cannot differentiate ``embedding`` twice w.r.t. ``weight``.
         embedding: _embedding,

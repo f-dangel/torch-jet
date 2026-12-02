@@ -462,9 +462,8 @@ _BN_GRID = (
     (("J",), (("C", "C"),), ({"shape": (4, 3, 5, 5), "eps": 1e-2},)),  # non-default eps
     (("J",), (("C", "C"), ("J", "J")), _BN_RANKS),  # 3d / 5d / 2d
     # Training mode. On CUDA, an input of rank 3 or higher with weight and bias
-    # goes to cuDNN, whose rule is eval-only: both at 2d, the weight alone (and a
-    # non-default eps) at 4d.
-    (("J",), (("N", "N"),), ({"shape": (4, 3, 5, 5), "training": True},)),
+    # goes to cuDNN, others to the native op.
+    (("J",), (("N", "N"), ("J", "J")), ({"shape": (4, 3, 5, 5), "training": True},)),
     (("J", "C"), (("J", "J"), ("C", "C")), ({"shape": (4, 3), "training": True},)),
     (("J",), (("J", "N"),), ({"shape": (4, 3, 5, 5), "training": True, "eps": 1e-2},)),
 )

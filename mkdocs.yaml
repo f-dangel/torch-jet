@@ -53,5 +53,7 @@ plugins:
           gallery_dirs: docs/generated/gallery
           matplotlib_animations: true
     - search
+extra_css:
+    - stylesheets/extra.css # scroll wide formulas
 extra_javascript:
     - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js # LaTeX math

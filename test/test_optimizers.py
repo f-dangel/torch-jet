@@ -42,8 +42,15 @@ SGD_CASES = {
     | dict(momentum=0.9, nesterov=True, weight_decay=0.1, maximize=True),
 }
 #: Plain Adam in the kernels' hyper-parameters; the cases override some of them.
-ADAM = dict(lr=0.01, beta1=0.9, beta2=0.999, eps=1e-8)
-ADAM |= dict(weight_decay=0, maximize=False, amsgrad=False)
+ADAM = dict(
+    lr=0.01,
+    beta1=0.9,
+    beta2=0.999,
+    eps=1e-8,
+    weight_decay=0,
+    maximize=False,
+    amsgrad=False,
+)
 ADAM_CASES = {
     "plain": ADAM,
     "weight_decay": ADAM | dict(weight_decay=0.1),

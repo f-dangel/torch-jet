@@ -26,6 +26,7 @@ from torch import (
     full,
     ge,
     gt,
+    inf,
     le,
     linspace,
     log,
@@ -33,6 +34,7 @@ from torch import (
     manual_seed,
     matmul,
     maximum,
+    nan,
     ne,
     ones_like,
     ops,
@@ -1662,3 +1664,16 @@ def test_div_self_is_exact(collapsed: bool, device: str):
         assert_close(c, zeros_like(c), atol=0, rtol=0)
     composed = jet(lambda x: x * x**-1, (x,), collapsed=collapsed)(*jet_args)
     assert 1e-3 > composed[K].abs().max() > 0
+
+
+def test_maximum_nonfinite_smaller_operand(device: str):
+    """A non-finite coefficient of the smaller operand does not reach the result.
+
+    The result is the larger operand's coefficient. ``torch.func.jvp`` returns
+    the same in PyTorch 2.14, but NaN in PyTorch 2.10.
+    """
+    kw = device_kw(device)
+    x, y = tensor([2.0, 1.0], **kw), tensor([1.0, 2.0], **kw)  # larger: x, then y
+    coeffs = tensor([1.0, inf], **kw), tensor([nan, 1.0], **kw)
+    out = jet(maximum, (x, y))(*zip((x, y), coeffs))
+    assert_close(out[1], where(x > y, *coeffs))

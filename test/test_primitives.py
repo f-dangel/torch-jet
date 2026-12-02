@@ -15,6 +15,7 @@ from torch import (
     addmm,
     bfloat16,
     cat,
+    clone,
     cos,
     detach,
     eq,
@@ -55,6 +56,8 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
+from torch.func import functional_call
+from torch.nn import BatchNorm1d, BatchNorm2d, BatchNorm3d
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -66,6 +69,7 @@ from torch.nn.functional import (
     hardsigmoid,
     hardswish,
     hardtanh,
+    instance_norm,
     interpolate,
     layer_norm,
     log_softmax,
@@ -81,6 +85,7 @@ from torch.nn.functional import (
     threshold,
 )
 from torch.testing import assert_close
+from torch.utils._pytree import tree_map
 
 from jet import compositions, jet, primitives
 from jet.compositions import native_batch_norm
@@ -1361,17 +1366,53 @@ def test_primitive(config: dict[str, Any], K: int, collapsed: bool, device: str)
     assert_jet_matches_oracle(config, K, collapsed, device)
 
 
-def test_batch_norm_training_raises(collapsed: bool, device: str):
-    """Training-mode batch norm with running statistics must raise clearly.
+@mark.parametrize("affine", [True, False], ids=["affine", "no_affine"])
+@mark.parametrize("shape", [(4, 3), (4, 3, 5), (4, 3, 5, 5), (4, 3, 2, 2, 2)], ids=str)
+def test_batch_norm_running_statistics(
+    shape: tuple, affine: bool, K: int, collapsed: bool, device: str
+):
+    """Training-mode batch norm with its state passed in and returned matches the oracle.
 
-    The rule would not update them, as the op does in place.
+    The state holds every buffer, the step counter included, and the affine
+    parameters. The module itself stays untouched.
+    """
+    norm = {2: BatchNorm1d, 3: BatchNorm1d, 4: BatchNorm2d, 5: BatchNorm3d}[len(shape)]
+    module = norm(shape[1], affine=affine)
+    before = tree_map(clone, module.state_dict())
+
+    def f(state, x):
+        state = tree_map(clone, state)
+        return functional_call(module, state, (x,)), state
+
+    state = lambda: {name: rand(t.shape) for name, t in before.items()}  # noqa: E731
+    config = {"f": lambda _: f, "args_fn": lambda: (state(), rand(*shape))}
+    assert_jet_matches_oracle(config, K, collapsed, device)
+    assert_close(module.state_dict(), before)
+
+
+def test_batch_norm_running_statistics_keywords(K: int, collapsed: bool, device: str):
+    """``F.batch_norm`` called with keyword arguments is written out as well."""
+
+    def f(x, mean, var):
+        stats = {"running_mean": mean.clone(), "running_var": var.clone()}
+        return batch_norm(input=x, training=True, momentum=0.3, **stats), stats
+
+    config = {"f": lambda _: f, "args_fn": lambda: (rand(4, 3), rand(3), rand(3))}
+    assert_jet_matches_oracle(config, K, collapsed, device)
+
+
+def test_batch_norm_training_raises(collapsed: bool, device: str):
+    """A fused op in training mode with running statistics must raise clearly.
+
+    The rule would not update them, as the op does in place. Instance norm
+    reaches the op without ``F.batch_norm``, which a trace writes out.
     """
     manual_seed(0)
     kw = device_kw(device)
     x, running_mean, running_var = rand(4, 3, 5, 5, **kw), rand(3, **kw), rand(3, **kw)
 
     def f(x):
-        return batch_norm(x, running_mean, running_var, training=True)
+        return instance_norm(x, running_mean, running_var)
 
     jet_args = make_jet_args((x,), 2, collapsed=collapsed)
     with raises(NotImplementedError, match="does not update running statistics"):

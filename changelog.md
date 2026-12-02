@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rule for batch norm in training mode without running statistics
   (`track_running_stats=False`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
+- Batch norm in training mode with running statistics, if the model's buffers
+  are passed in and returned (`torch.func.functional_call`): the new statistics
+  are part of the jet
+  ([PR](https://github.com/f-dangel/torch-jet/pull/363)).
 
 ### Fixed/Removed
 

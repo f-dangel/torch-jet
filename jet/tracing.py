@@ -4,10 +4,12 @@ from functools import partial
 from typing import Any, Callable
 from warnings import warn
 
-from torch import Tensor, ops
+from torch import Tensor, no_grad, ops
 from torch.func import functionalize
 from torch.fx import GraphModule
 from torch.fx.experimental.proxy_tensor import make_fx
+from torch.nn.functional import batch_norm
+from torch.overrides import TorchFunctionMode
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
 
 from jet.utils import PyTree
@@ -69,6 +71,48 @@ _make_fx = partial(
     _allow_non_fake_inputs=True,
     decomposition_table=DECOMPOSED,
 )
+
+
+def _batch_norm(
+    input: Tensor,
+    running_mean: Tensor | None,
+    running_var: Tensor | None,
+    weight: Tensor | None = None,
+    bias: Tensor | None = None,
+    training: bool = False,
+    momentum: float = 0.1,
+    eps: float = 1e-5,
+) -> Tensor:
+    """``F.batch_norm``, written out where it writes running statistics in place.
+
+    A trace of the fused op in training mode does not show these writes.
+    """
+    if not training or running_mean is None or running_var is None:
+        stats = (running_mean, running_var)
+        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
+    dims, shape = [0, *range(2, input.ndim)], (1, -1, *(1,) * (input.ndim - 2))
+    mean = input.mean(dims)
+    centered = input - mean.view(shape)
+    var = (centered**2).mean(dims)
+    count = input.numel() // input.shape[1]
+    # The op's own side effect. Like the op, it leaves no reverse-mode graph.
+    with no_grad():
+        running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
+        unbiased = var * (count / (count - 1))
+        running_var.copy_((1 - momentum) * running_var + momentum * unbiased)
+    out = centered * (var + eps).rsqrt().view(shape)
+    out = out if weight is None else out * weight.view(shape)
+    return out if bias is None else out + bias.view(shape)
+
+
+class _WriteOut(TorchFunctionMode):
+    """Replace ``F.batch_norm`` by :func:`_batch_norm` while a function is traced."""
+
+    def __torch_function__(
+        self, func: Callable, types: list, args: tuple = (), kwargs: dict | None = None
+    ) -> Any:
+        """Dispatch ``func``, swapping ``F.batch_norm`` for :func:`_batch_norm`."""
+        return (_batch_norm if func is batch_norm else func)(*args, **(kwargs or {}))
 
 
 def capture_graph(
@@ -134,7 +178,8 @@ def capture_graph(
     flat_mocks, in_spec = tree_flatten(mock_args)
 
     def flat_f(*flat_tensors: Tensor) -> PyTree[Tensor]:
-        return f(*tree_unflatten(list(flat_tensors), in_spec))
+        with _WriteOut():
+            return f(*tree_unflatten(list(flat_tensors), in_spec))
 
     mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
     _replace_ops(mod)

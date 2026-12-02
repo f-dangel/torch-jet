@@ -678,42 +678,16 @@ def _sigmoid_derivatives(x0: Tensor, K: int) -> dict[int, Tensor]:
     return d
 
 
-def _threshold_derivatives(
-    x0: Tensor, threshold: float, value: float, K: int
-) -> dict[int, Tensor | None]:
-    """Compute ``threshold(x0, threshold, value)`` and its derivatives up to order *K*.
-
-    ``threshold`` keeps ``x0`` where ``x0 > threshold`` and replaces it by
-    ``value`` elsewhere, so it is piecewise linear: its first derivative is the
-    indicator ``x0 > threshold`` (strict, so the kink gets subgradient ``0``,
-    matching PyTorch's autograd) and every higher derivative vanishes.
-    Returning ``None`` for orders ``>= 2`` lets Faà di Bruno skip those
-    structurally-zero terms; the only surviving order-``k`` term is the linear
-    one, ``(x0 > threshold) * c_k``. ``relu`` is the special case ``(0, 0)``.
-    """
-    d: dict[int, Tensor | None] = {0: ops.aten.threshold.default(x0, threshold, value)}
-    if K >= 1:
-        d[1] = (x0 > threshold).to(x0.dtype)
-    for k in range(2, K + 1):
-        d[k] = None
-    return d
-
-
-def _relu_derivatives(x0: Tensor, K: int) -> dict[int, Tensor | None]:
-    """Compute ``relu(x0) = threshold(x0, 0, 0)`` and its derivatives up to order *K*."""
-    return _threshold_derivatives(x0, 0.0, 0.0, K)
-
-
 def _hardtanh_derivatives(
     x0: Tensor, min_val: float, max_val: float, K: int
 ) -> dict[int, Tensor | None]:
     """Compute ``hardtanh(x0, min_val, max_val)`` and its derivatives up to order *K*.
 
     Hardtanh clamps to ``[min_val, max_val]`` and is piecewise linear, so its
-    first derivative is the indicator ``min_val < x0 < max_val`` (strict, as in
-    PyTorch's autograd, so both kinks get subgradient ``0``) and every higher
-    derivative vanishes (``None``, see :func:`_threshold_derivatives`). ``relu6`` is
-    the special case ``(0, 6)``.
+    first derivative is the indicator ``min_val < x0 < max_val`` (strict, so
+    both kinks get subgradient ``0``) and every higher derivative vanishes.
+    Returning ``None`` for orders ``>= 2`` lets Faà di Bruno skip those
+    structurally-zero terms. ``relu6`` is the special case ``(0, 6)``.
     """
     d: dict[int, Tensor | None] = {0: hardtanh(x0, min_val, max_val)}
     if K >= 1:
@@ -739,7 +713,7 @@ def _hardswish_derivatives(x0: Tensor, K: int) -> dict[int, Tensor | None]:
     By the Leibniz rule, ``hardswish^(k) = x0 * hardsigmoid^(k) + k *
     hardsigmoid^(k-1)``, so orders 1 and 2 come from
     :func:`_hardsigmoid_derivatives` and every higher order vanishes (``None``,
-    see :func:`_threshold_derivatives`).
+    see :func:`_hardtanh_derivatives`).
     """
     h = _hardsigmoid_derivatives(x0, K)
     d: dict[int, Tensor | None] = {0: x0 * h[0]}
@@ -963,12 +937,15 @@ def jet_pow(self: JetTuple, exponent: float | int) -> JetTuple:
     return _elementwise(self, lambda x, k: _pow_derivatives(x, exponent, k))
 
 
-# --- Hardtanh ---
+# --- Piecewise-linear activations ---
+#
+# Such an op is linear on each piece, so a coefficient passes with the slope of
+# the piece the primal is on: the op's backward kernel applied to the coefficient.
 
 
 def jet_hardtanh(
-    self: Tensor | JetTuple, min_val: float = -1.0, max_val: float = 1.0
-) -> Tensor | JetTuple:
+    self: JetTuple, min_val: float = -1.0, max_val: float = 1.0
+) -> JetTuple:
     """Taylor-mode arithmetic for ``aten.hardtanh(self, min_val, max_val)``.
 
     Args:
@@ -979,18 +956,18 @@ def jet_hardtanh(
     Returns:
         The value and its Taylor coefficients.
     """
-    return _elementwise(
-        self, lambda x, k: _hardtanh_derivatives(x, min_val, max_val, k)
-    )
+    x0 = self[0]
+
+    def slope(c: Tensor) -> Tensor:
+        return ops.aten.hardtanh_backward.default(c, x0, min_val, max_val)
+
+    return _apply_linear(self, slope, primal=hardtanh(x0, min_val, max_val))
 
 
-# --- Threshold ---
-
-
-def jet_threshold(
-    self: Tensor | JetTuple, threshold: float, value: float
-) -> Tensor | JetTuple:
+def jet_threshold(self: JetTuple, threshold: float, value: float) -> JetTuple:
     """Taylor-mode arithmetic for ``aten.threshold(self, threshold, value)``.
+
+    ``relu`` is the special case ``(0, 0)``.
 
     Args:
         self: The primal and its Taylor coefficients.
@@ -1000,9 +977,13 @@ def jet_threshold(
     Returns:
         The value and its Taylor coefficients.
     """
-    return _elementwise(
-        self, lambda x, k: _threshold_derivatives(x, threshold, value, k)
-    )
+    x0 = self[0]
+
+    def slope(c: Tensor) -> Tensor:
+        return ops.aten.threshold_backward.default(c, x0, threshold)
+
+    primal = ops.aten.threshold.default(x0, threshold, value)
+    return _apply_linear(self, slope, primal=primal)
 
 
 # --- Arithmetic ---

@@ -55,7 +55,7 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
-from torch.func import vjp
+from torch.func import jvp, vjp
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -1716,10 +1716,11 @@ def test_maximum_nonfinite_smaller_operand(device: str):
 
 @mark.parametrize("fn", [relu, relu6], ids=["relu", "relu6"])
 def test_piecewise_linear_nonfinite(fn: Callable, device: str):
-    """The backward of a piecewise-linear op is linear in ``grad_output``.
+    """A piecewise-linear op's coefficient equals ``torch.func.jvp``'s tangent.
 
-    Also at non-finite values: a coefficient passes through the backward kernel,
-    like a cotangent, and not through a product with a mask (``0 * inf`` is NaN).
+    And its backward is linear in ``grad_output``. Also at non-finite values: a
+    coefficient passes through the backward kernel, like a tangent or cotangent,
+    and not through a product with a mask (``0 * inf`` is NaN).
     """
     kw = device_kw(device)
     x = tensor([-1.0, 1.0, 7.0, nan, -inf], **kw)
@@ -1728,4 +1729,5 @@ def test_piecewise_linear_nonfinite(fn: Callable, device: str):
     def backward(v):
         return vjp(fn, x)[1](v)[0]
 
+    assert_close(jet(fn, (x,))((x, t))[1], jvp(fn, (x,), (t,))[1], equal_nan=True)
     assert_close(jet(backward, (x,))((x, t))[1], backward(t), equal_nan=True)

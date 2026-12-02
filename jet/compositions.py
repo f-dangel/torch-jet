@@ -130,8 +130,9 @@ def addcdiv(
     """
     add, mul = _rule(ops.aten.add.Tensor), _rule(ops.aten.mul.Tensor)
     quotient = _rule(ops.aten.div.Tensor)(tensor1, tensor2)
-    # Only a literal 1 skips the product: a symbolic ``value`` (Adam's step size when
-    # the step count is a traced input) cannot be compared.
+    # Only a literal 1 skips the product. In a frozen trace ``value`` can be a
+    # ``torch.SymFloat`` (Adam's step size when the step count is an input): a number
+    # whose value the trace does not know, so it cannot be compared.
     one = isinstance(value, (int, float)) and value == 1
     return add(self, quotient if one else mul(quotient, value))
 

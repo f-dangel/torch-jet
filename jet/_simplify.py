@@ -6,7 +6,7 @@ from torch.fx import Graph
 def common_subexpression_elimination(graph: Graph) -> bool:
     """Replace duplicate subexpressions with a single node.
 
-    Random and in-place operations are never merged.
+    In a graph from `capture_graph`, random operations are never merged.
 
     Args:
         graph: The graph to be optimized.
@@ -35,7 +35,8 @@ def common_subexpression_elimination(graph: Graph) -> bool:
     replaced = False
 
     for node in list(graph.nodes):
-        if node.is_impure():  # a random draw or a write: two calls are not one
+        # a random draw or a write: two calls are not one
+        if node.op == "call_function" and node.is_impure():
             continue
         # ``repr`` separates constants that compare equal: 1 and 1.0, 0.0 and -0.0
         arguments = (node.args, node.kwargs)

@@ -15,28 +15,19 @@ from typing import Callable
 
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
-from torch import (
-    Tensor,
-    arange,
-    eye,
-    manual_seed,
-    rand,
-    stack,
-    vmap,
-    zeros_like,
-)
-from torch import (
-    compile as torch_compile,
-)
+from torch import Tensor, arange, eye, manual_seed, rand, stack, vmap, zeros_like
+from torch import compile as torch_compile
 from torch.func import hessian
 from torch.nn import Linear, Sequential, Tanh
 from tueplots import bundles
 
 import jet
-from jet.laplacian import laplacian
-from jet.simplify import common_subexpression_elimination
-from jet.tracing import capture_graph
-from jet.utils import visualize_graph
+from jet import (
+    capture_graph,
+    common_subexpression_elimination,
+    laplacian,
+    visualize_graph,
+)
 
 HEREDIR = path.dirname(path.abspath(__name__))
 # We need to store figures here so they will be picked up in the built doc
@@ -145,7 +136,7 @@ def compute_loop_laplacian(x: Tensor) -> Tensor:
     Returns:
         The Laplacian of shape [1].
     """
-    x0, x2 = x, zeros_like(x)  # fixed Taylor coefficients
+    x0, x2 = x, x.new_zeros(()).expand(x.shape)  # fixed Taylor coefficients
 
     lap = zeros_like(f_x)  # Laplacian accumulator
     for d in range(D):  # compute the d-th Hessian diagonal element
@@ -171,7 +162,7 @@ else:
 #
 #### Without `for` Loop
 #
-# To get rid of the `for` loop, we can use `torch.vmap`, which is composable with out `jet`
+# To get rid of the `for` loop, we can use `torch.vmap`, which is composable with our `jet`
 # implementation, and compute the $D$ jets in parallel:
 
 
@@ -184,7 +175,7 @@ def compute_loop_free_laplacian(x: Tensor) -> Tensor:
     Returns:
         The Laplacian of shape [1].
     """
-    x0, x2 = x, zeros_like(x)  # fixed Taylor coefficients
+    x0, x2 = x, x.new_zeros(()).expand(x.shape)  # fixed Taylor coefficients
 
     def eval_f2(x1: Tensor) -> Tensor:
         _, _, f2 = f_jet((x0, x1, x2))
@@ -254,7 +245,8 @@ def make_laplacian(
         """
         in_meta = {"dtype": x.dtype, "device": x.device}
         X1 = eye(in_dim, **in_meta).reshape(in_dim, *in_shape)
-        vmapped = vmap(lambda x1: jet_f((x, x1, zeros_like(x))))
+        x2 = x.new_zeros(()).expand(x.shape)
+        vmapped = vmap(lambda x1: jet_f((x, x1, x2)))
         _, _, F2 = vmapped(X1)
         return F2.sum(0)
 

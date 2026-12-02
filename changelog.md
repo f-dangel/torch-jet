@@ -9,6 +9,510 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
+  `x + a * y`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
+- Rule for `detach`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/354)).
+- Add a rule for `aten.sqrt.default`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/344)).
+- Add a rule for `lerp` (`aten.lerp.Scalar` and `aten.lerp.Tensor`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/345)).
+- Add a rule for `aten.addcdiv.default`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/346)).
+- Add rules for the comparisons `eq`, `ne`, `lt`, `le`, `gt` and `ge` of a jet
+  with a tensor or a number
+  ([PR](https://github.com/f-dangel/torch-jet/pull/355)).
+- Add a rule for `aten.maximum.default`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/348),
+  [PR](https://github.com/f-dangel/torch-jet/pull/357)).
+- Add rules for the `_foreach_*` ops that PyTorch's functional SGD, Adam and
+  AdamW kernels use with `foreach=True`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/350),
+  [PR](https://github.com/f-dangel/torch-jet/pull/352)).
+- Add a rule for `item()` (`aten._local_scalar_dense.default`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/356)).
+- Add rules for `aten.mv.default` (matrix-vector product) and
+  `aten.dot.default` (dot product of two vectors)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/358)).
+- Rule for batch norm in training mode without running statistics
+  (`track_running_stats=False`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
+
+### Fixed/Removed
+
+- A jet of a jet of a product works again: the fused `addcmul` that the
+  Leibniz rule emits since [PR 318](https://github.com/f-dangel/torch-jet/pull/318)
+  has a rule of its own, a composition of `mul` and `add`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/324)).
+- `jet`, `capture_graph` and `freeze` are correct when the same tensor is
+  passed for several mock arguments or coefficients: the trace used to merge
+  them into one input, which gave wrong results without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/340)).
+- A jet returns plain `list` and `dict` containers instead of `torch.fx`'s
+  immutable ones, so its output can be modified and passed back in as an
+  argument
+  ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
+- `freeze` works on the jet of an Adam step whose step count is an input
+  ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
+
+### Internal
+
+- A test takes a jet through one SGD or Adam step at a time, with the optimizer
+  state passed in and out
+  ([PR](https://github.com/f-dangel/torch-jet/pull/352)).
+- Tests take jets through a training loop with PyTorch's functional Adam and
+  AdamW kernels `torch.optim.adam.adam` and `torch.optim.adamw.adamw` (weight
+  decay, maximize)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/347)).
+- Tests take jets through a training loop with PyTorch's functional SGD kernel
+  `torch.optim.sgd.sgd` (momentum, dampening, weight decay, Nesterov,
+  maximize; momentum buffers that start at zero or at `None`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/343)).
+- Comments and docstrings that no longer matched the code are corrected
+  ([PR](https://github.com/f-dangel/torch-jet/pull/339)).
+- The primitive tests draw the primals of their jet operands with one
+  `rand_jet_args` helper instead of five hand-written copies, an unused test
+  helper is gone, and the validation tests' `_ones_args`, which builds zeros,
+  is called `_zero_jet`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/338)).
+- `generate_multi_indices` is a two-argument recursion, the Bi-Laplacian
+  computes the weights of its three direction sets once instead of on every
+  call, and the reverse-mode reference `_rev_jet` builds its Taylor path
+  without intermediate lists
+  ([PR](https://github.com/f-dangel/torch-jet/pull/336)).
+- The interpreter looks for jets among keyword arguments too, so an op without
+  a rule that receives a jet by keyword raises the "No jet rule" error instead
+  of a type error from PyTorch. Constant and jet outputs share one code path
+  when they are turned into plain tuples, and one pass over the traced graph
+  replaces in-place ops and `view`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/335)).
+- Rules read the primal of a jet-or-constant operand through one `_primal`
+  helper. The convolution bias is reshaped by the `reshape` rule and batch
+  norm builds its channel view inline, which removes two single-caller
+  helpers; `gelu` rejects an unknown `approximate` before it builds anything
+  ([PR](https://github.com/f-dangel/torch-jet/pull/337)).
+- Layer norm with Taylor-expanded weight and bias holds one coefficient-sized
+  temporary tensor less per order: it scales and shifts through the fused
+  `addcmul` rule, on one code path with batch norm
+  ([PR](https://github.com/f-dangel/torch-jet/pull/333)).
+- `test_div_self_is_exact` passes on CUDA again: it only requires the
+  composition `x * x**-1` to be inexact, as its roundoff there fell below the
+  former lower bound
+  ([PR](https://github.com/f-dangel/torch-jet/pull/334)).
+- `addcmul` of three jets, and with it the affine part of batch norm with
+  Taylor-expanded parameters, holds one coefficient-sized temporary tensor
+  less per order: the summand starts each Leibniz sum, so the product's jet
+  never exists on its own
+  ([PR](https://github.com/f-dangel/torch-jet/pull/332)).
+- A collapsed matrix product whose matrix is shared by all directions holds
+  one direction-sized temporary tensor less: the product joins the running
+  sum in one out-of-place `addmm`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/331)).
+- Elementwise rules hold one temporary tensor less per Faà di Bruno term: a
+  partition's product joins the running sum, scaled by the outer derivative,
+  in one out-of-place `addcmul`, and the product-free single-block term joins
+  last
+  ([PR](https://github.com/f-dangel/torch-jet/pull/322)).
+- The peak-memory tests share one `assert_peak_memory` helper and case table,
+  measure with the device's allocator, which also sees the copies a kernel
+  makes of its operands, and assert the exact peak for every mode and order
+  ([PR](https://github.com/f-dangel/torch-jet/pull/315),
+  [PR](https://github.com/f-dangel/torch-jet/pull/325),
+  [PR](https://github.com/f-dangel/torch-jet/pull/327),
+  [PR](https://github.com/f-dangel/torch-jet/pull/329)).
+- Collapsed-mode division holds two direction-sized temporary tensors less:
+  the binomial factor scales the reduced term after its sum over the
+  directions, and an unreduced term joins the running sum in one `addcmul`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/319),
+  [PR](https://github.com/f-dangel/torch-jet/pull/326)).
+- Elementwise products hold one temporary tensor less per Leibniz term: a
+  product joins the running sum in one out-of-place `addcmul` instead of
+  being formed first
+  ([PR](https://github.com/f-dangel/torch-jet/pull/318)).
+- The eval-mode batch norm rule holds fewer temporary tensors: it scales the
+  activation jet once, by the weight folded into the per-channel scale,
+  instead of twice
+  ([PR](https://github.com/f-dangel/torch-jet/pull/316)).
+- Collapsed-mode products hold one direction-sized temporary tensor less:
+  the Leibniz rule scales a term by its binomial factor after, not before,
+  summing it over the directions
+  ([PR](https://github.com/f-dangel/torch-jet/pull/317)).
+- Test the improved memory consumption of the streamed `log_softmax` rule
+  ([PR](https://github.com/f-dangel/torch-jet/pull/313)).
+- The `log_softmax` rule streams the exp jet through its row sums, so it
+  holds no more than its output jet
+  ([PR](https://github.com/f-dangel/torch-jet/pull/311)).
+- Elementwise rules hold fewer temporary tensors
+  ([PR](https://github.com/f-dangel/torch-jet/pull/312)).
+- `_apply_linear` takes an optional primal, replacing `_apply_linear_coeffs`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/314)).
+
+## [1.1.0] - 2026-11-03
+
+Jets now run on torchvision's CNNs and on transformers, and are composable with
+`vmap`, `grad`, `vjp`, `jvp`, and `torch.compile` (via `jet.freeze`). A Taylor
+coefficient known to be zero can be passed as `None`, which `laplacian` and
+`bilaplacian` use for efficiency.
+
+### Added/New
+
+- Support jets of gradients (Taylor mode through a function that calls
+  `torch.func.grad` or `torch.func.vjp`) by adding jet rules for the ATen ops
+  autograd's backward pass emits:
+  - `aten.convolution_backward.default`, the backward of `convolution`
+    ([PR](https://github.com/f-dangel/torch-jet/pull/261)).
+  - `aten.copy.default` and `aten.as_strided_scatter.default`, the backward of
+    `as_strided` (linear in the copied source, jointly linear in the tensor
+    being written and the source)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/271)); like `as_strided`,
+    `as_strided_scatter` gives correct values for coefficients laid out
+    differently from the primal
+    ([PR](https://github.com/f-dangel/torch-jet/pull/285)).
+  - `aten.index_put.default`, which with `new_zeros`
+    ([PR](https://github.com/f-dangel/torch-jet/pull/279)) forms the backward
+    of fancy indexing `x[idx]` (jointly linear in the tensor being written and
+    the values) ([PR](https://github.com/f-dangel/torch-jet/pull/280)).
+  - `aten.avg_pool2d_backward.default`, `aten._adaptive_avg_pool2d_backward.default`,
+    `aten.max_pool2d_with_indices_backward.default` and the fused
+    `aten.max_pool2d_backward.default` (MPS), the backwards of the pooling ops
+    (linear in the incoming gradient; max pooling scatters to the arg-max
+    positions of the primal input) ([PR](https://github.com/f-dangel/torch-jet/pull/264)).
+  - `aten.sigmoid_backward.default` through its ATen decomposition, which
+    needs a new rule for `aten.rsub.Scalar` (`other - alpha * self`)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/269)).
+  - `aten.mse_loss_backward.default` through its ATen decomposition (one
+    product), and `aten.nll_loss_backward.default` as a rule that is linear in
+    `grad_output` (the target, class weights, and `total_weight` must be
+    constants) ([PR](https://github.com/f-dangel/torch-jet/pull/267)).
+  - `aten.embedding_dense_backward.default`, the backward of `embedding`
+    (linear in the incoming gradient) ([PR](https://github.com/f-dangel/torch-jet/pull/275)).
+  - `aten._softmax_backward_data.default` and
+    `aten._log_softmax_backward_data.default`, the backward ops of `softmax`
+    and `log_softmax`, through their ATen decomposition; on MPS and CUDA this
+    also covers the VJP of `F.scaled_dot_product_attention`, which takes the
+    math path there ([PR](https://github.com/f-dangel/torch-jet/pull/265)).
+  - `aten.select_backward.default`, `aten.slice_backward.default` and
+    `aten.upsample_bilinear2d_backward.default`, the backwards of `select`,
+    `slice` and bilinear upsampling (linear in the incoming gradient)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/260)).
+  - `aten.native_layer_norm_backward.default` and
+    `aten.native_batch_norm_backward.default` (eval mode) are traced through
+    their ATen decomposition, whose ops all have rules; `jet.tracing.DECOMPOSED`
+    lists the backward ops handled this way ([PR](https://github.com/f-dangel/torch-jet/pull/262)).
+  - `aten.gelu_backward.default`, the backward of `gelu` (exact and `"tanh"`),
+    through the generic rule and new derivative tables: the exact one in
+    closed form via Hermite polynomials, the `"tanh"` one by composing
+    `tanh`'s table with the cubic inside
+    ([PR](https://github.com/f-dangel/torch-jet/pull/258)).
+  - `aten.threshold.default` (forward); `aten.threshold_backward.default` now
+    supports any threshold through the shared table ([PR](https://github.com/f-dangel/torch-jet/pull/263)).
+  - `aten.hardswish_backward.default`, `aten.hardsigmoid_backward.default`,
+    `aten.hardtanh_backward.default` and `aten.threshold_backward.default`
+    (the backward of `relu`), all through one generic rule that reuses each
+    activation's derivative table shifted by one order ([PR](https://github.com/f-dangel/torch-jet/pull/257)).
+  - The constants `aten.empty_like.default` and `aten.fill.Scalar`, which
+    autograd's backward of `silu` emits ([PR](https://github.com/f-dangel/torch-jet/pull/259)).
+  - `aten.tanh_backward.default`, the backward of `tanh` ([PR](https://github.com/f-dangel/torch-jet/pull/255)).
+- `aten.ones_like.default`, the constant autograd seeds its backward pass with
+  (first step towards jets of gradients) ([PR](https://github.com/f-dangel/torch-jet/pull/251)).
+- `jet.freeze(f, args)` traces a function (e.g. a jet function) once for
+  fixed arguments and returns a callable on the same pytree, which
+  `torch.compile` can handle; the order, direction count, shapes, dtypes,
+  and devices are fixed, unlike the plain jet callable
+  ([PR](https://github.com/f-dangel/torch-jet/pull/252)).
+- Support transformer architectures in Taylor mode (`nn.TransformerEncoder`,
+  torchvision's ViT, and Hugging Face's GPT-2, BERT, and LLaMA; see
+  `test/test_transformer_encoder.py` and `test/test_huggingface.py`) by adding
+  jet rules for the ATen ops they need:
+  - Grouped-query attention (`F.scaled_dot_product_attention` with
+    `enable_gqa=True`, e.g. LLaMA) ([PR](https://github.com/f-dangel/torch-jet/pull/240)).
+  - End-to-end tests on tiny Hugging Face transformers (GPT-2 with and without
+    the language model head, BERT; `sdpa` and `eager` attention), built from
+    configs with random weights; `transformers` joins the `test` extra
+    ([PR](https://github.com/f-dangel/torch-jet/pull/239)).
+    - LLaMA (rotary position embeddings, grouped-query attention); a test case
+      may carry its own `assert_close` tolerances, since LLaMA runs its RMSNorm
+      and eager softmax in float32 whatever the model dtype
+      ([PR](https://github.com/f-dangel/torch-jet/pull/241)).
+  - `aten.alias.default` (`x[:, 0:]`, the no-op view Hugging Face's language
+    model heads use to keep all logits) ([PR](https://github.com/f-dangel/torch-jet/pull/236)).
+  - `aten.constant_pad_nd.default` (`F.pad` with `mode="constant"`, including
+    cropping via negative padding) ([PR](https://github.com/f-dangel/torch-jet/pull/233)).
+  - `aten.mul.Scalar`, the overload decompositions such as the sdpa math path
+    call ([PR](https://github.com/f-dangel/torch-jet/pull/232)).
+  - End-to-end tests for `nn.TransformerEncoder` (post-norm, pre-norm, GELU)
+    and torchvision's `vit_b_16` ([PR](https://github.com/f-dangel/torch-jet/pull/231)).
+  - Scaled dot-product attention: `F.scaled_dot_product_attention` with
+    default arguments (eval mode, `dropout_p == 0`) ([PR](https://github.com/f-dangel/torch-jet/pull/226)).
+    - `aten._safe_softmax.default`, the softmax of the math attention path
+      ([PR](https://github.com/f-dangel/torch-jet/pull/228)).
+    - Composed sub-rules fall through to the native op on constant inputs, so
+      attention with only a jet `value` works
+      ([PR](https://github.com/f-dangel/torch-jet/pull/227)).
+    - An adapter for the fused MPS op
+      ([PR](https://github.com/f-dangel/torch-jet/pull/224)).
+    - `attn_mask`, `is_causal`, and `scale`
+      ([PR](https://github.com/f-dangel/torch-jet/pull/223)).
+  - `aten._fused_rms_norm.default`, the op `torch.nn.RMSNorm` lowers to on
+    CUDA/MPS ([PR](https://github.com/f-dangel/torch-jet/pull/214)).
+  - `aten.embedding.default`
+    ([PR](https://github.com/f-dangel/torch-jet/pull/217)); the `padding_idx` row is a
+    constant, like in autograd's gradient, so the Taylor coefficients at its
+    positions are zero ([PR](https://github.com/f-dangel/torch-jet/pull/276)).
+  - `aten.masked_fill.Scalar` and `aten.masked_fill.Tensor` ([PR](https://github.com/f-dangel/torch-jet/pull/221)).
+  - `aten.where.self` ([PR](https://github.com/f-dangel/torch-jet/pull/219));
+    with a Python scalar operand, it and `masked_fill` keep a half-precision
+    jet's dtype (e.g. the causal mask of `scaled_dot_product_attention` in
+    bfloat16)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/234)).
+  - The view/indexing ops `aten.select.int`, `aten.slice.Tensor`,
+    `aten._to_copy.default`, and `aten.index.Tensor` ([PR](https://github.com/f-dangel/torch-jet/pull/218)).
+  - `aten._softmax.default` ([PR](https://github.com/f-dangel/torch-jet/pull/215)).
+    - Both it and `_log_softmax` honour `half_to_float` (promote to float32
+      like the ATen op) ([PR](https://github.com/f-dangel/torch-jet/pull/220)).
+  - `aten.bmm.default`, the op batched `matmul` lowers to ([PR](https://github.com/f-dangel/torch-jet/pull/216)).
+  - `aten.rsqrt.default` and `aten.add.Scalar` ([PR](https://github.com/f-dangel/torch-jet/pull/211)).
+- Support torchvision's CNN architectures in Taylor mode (AlexNet, VGG, ResNet,
+  SqueezeNet, DenseNet, GoogLeNet, RegNet, MNASNet, MobileNet V2/V3,
+  ShuffleNet V2, EfficientNet, ConvNeXt, and the FCN/DeepLabV3/LRASPP
+  segmentation heads; see `test/test_torchvision.py`) by adding jet rules for
+  the ATen ops they need:
+  - the linear view ops `aten.transpose.int`, `aten.permute.default`,
+    `aten.expand.default`, and `aten.clone.default` (`channel_shuffle`)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/195)).
+  - `aten.hardtanh.default` (incl. `relu6`; MobileNetV2)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/196)).
+  - End-to-end tests on nine CNNs (AlexNet, VGG11-BN, ResNet18, SqueezeNet,
+    DenseNet121, GoogLeNet, RegNet, MNASNet, MobileNetV2) against the nested
+    reverse-mode oracle on every device
+    ([PR](https://github.com/f-dangel/torch-jet/pull/197)).
+  - `aten.cudnn_batch_norm.default`, the overload eval-mode batch norm lowers
+    to on CUDA ([PR](https://github.com/f-dangel/torch-jet/pull/198)).
+  - `aten.hardsigmoid.default` (MobileNetV3)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/200)).
+  - `aten.hardswish.default` and `aten.silu.default` (EfficientNet,
+    MobileNetV3) ([PR](https://github.com/f-dangel/torch-jet/pull/201)).
+  - `aten.split.Tensor`, which `chunk` lowers to (ShuffleNetV2)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/202)).
+  - `aten.upsample_bilinear2d.default` (`F.interpolate(mode="bilinear")` with
+    `size=` or `scale_factor=`, either `align_corners`; FCN, DeepLabV3, LRASPP)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/203)).
+  - `aten.native_layer_norm.default`, with Taylor-expanded affine parameters
+    too (ConvNeXt) ([PR](https://github.com/f-dangel/torch-jet/pull/204)).
+  - `aten.erf.default` ([PR](https://github.com/f-dangel/torch-jet/pull/207)).
+  - `aten.as_strided.default`, to which the in-place `as_strided_` that
+    adaptive average pooling emits on channels_last inputs is mapped (ConvNeXt)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/208)); each coefficient is
+    copied into the primal's memory layout before it is viewed like the
+    primal, so coefficients laid out differently (transposed, expanded) give
+    correct values, and a view that reads storage outside the input's elements
+    raises `NotImplementedError`
+    ([PR](https://github.com/f-dangel/torch-jet/pull/284)).
+  - `aten.gelu.default` (exact and `approximate="tanh"`; ConvNeXt)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/209)).
+  - ConvNeXt-Tiny in the end-to-end tests, completing the list above
+    ([PR](https://github.com/f-dangel/torch-jet/pull/212)).
+
+### Fixed/Removed
+
+- The random directions of a randomized Laplacian are drawn on the CPU and
+  moved to the device, so every backend sees the same directions for a given
+  seed; the Monte-Carlo convergence test passes on MPS, where the device's
+  own stream drew a set that did not converge
+  ([PR](https://github.com/f-dangel/torch-jet/pull/305)).
+- `laplacian` and `bilaplacian` pass their zero Taylor coefficients as stride-0
+  views of a scalar instead of dense tensors, so they no longer allocate one
+  input-sized buffer (`bilaplacian`: one of shape `(R, *input)` and one of the
+  input's shape) per call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/282)); the Taylor-mode and
+  Laplacian tutorials use the pattern
+  ([PR](https://github.com/f-dangel/torch-jet/pull/283)).
+- Collapsed Faà di Bruno terms sum the direction dim out of the product of
+  inner coefficients *before* multiplying by the outer derivative, so autograd
+  saves the summed product instead of the direction-batched one; restores the
+  eager differentiable peak memory of the collapsed Laplacian/Bi-Laplacian
+  benchmarks to the values measured before the interpreter rewrite
+  ([PR](https://github.com/f-dangel/torch-jet/pull/253)).
+- `capture_graph` rewrites `aten.view` to `aten.reshape`, so a captured graph
+  compiles with inductor even when it lays out a tensor in another stride
+  order than the trace assumed (e.g. the key/value cache in GPT-2)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/246)).
+- `aten.cat.default` in collapsed mode no longer fails on a 1-D empty constant
+  operand, which `cat` skips (Hugging Face's empty key/value cache, e.g. GPT-2)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/237)).
+
+### Internal
+
+- The transformer-encoder tests run the encoder on its plain path, which a
+  jet takes anyway; PyTorch's fused CUDA fast path computes `gelu` with the
+  tanh approximation, so the reference disagreed with the jet
+  ([PR](https://github.com/f-dangel/torch-jet/pull/307)).
+- The attention-substitute tests expect the missing double backward on the
+  CPU and on CUDA in `float32`; CUDA in `float64` takes the
+  twice-differentiable math path
+  ([PR](https://github.com/f-dangel/torch-jet/pull/308)).
+- Ruff now ignores the magic trailing comma, so a construct that fits on one line is
+  collapsed by `ruff format` and flagged by `make lint` and CI
+  ([PR](https://github.com/f-dangel/torch-jet/pull/303)).
+- Symbolic zeros: a `JetTuple` coefficient of order two or higher may be
+  `None`, a zero known by construction (never inferred from values). Every
+  rule skips the terms a `None` would contribute, and the interpreter
+  materializes `None` as dense zeros only at the output. In steps:
+  - the contract and a test module that feeds every case a symbolic-zero
+    tail and compares against dense zeros
+    ([PR](https://github.com/f-dangel/torch-jet/pull/296));
+  - the linear helpers pass `None` through
+    ([PR](https://github.com/f-dangel/torch-jet/pull/297));
+  - the Leibniz, Faà di Bruno and division recurrences drop every term with
+    a `None` factor and return `None` when all terms vanish
+    ([PR](https://github.com/f-dangel/torch-jet/pull/298));
+  - the additive rules, `cat`, `where`, `masked_fill`, `embedding`, the
+    jointly linear rules and the constant-output rules pass `None` through;
+    a constant-output rule returns `None` above order one
+    ([PR](https://github.com/f-dangel/torch-jet/pull/299));
+  - an input coefficient of order two or higher may be `None` (the validator
+    and `freeze` accept it); the collapsed Laplacian and Bi-Laplacian pass
+    `None` for their zero input coefficients
+    ([PR](https://github.com/f-dangel/torch-jet/pull/300));
+  - every rule handles `None`, so the interim opt-in marker and the
+    interpreter's materialization before unmarked rules are gone; the test
+    covers the backward rules too
+    ([PR](https://github.com/f-dangel/torch-jet/pull/301)).
+- The interpreter names the derivative order and the number of collapsed
+  directions `K` and `R`, like every other module
+  ([PR](https://github.com/f-dangel/torch-jet/pull/302)).
+- The scaled-dot-product-attention composition is folded into the MPS
+  kernel adapter, its only caller since attention traces on the math path
+  elsewhere; it calls `jet_mm` and a local `repeat_interleave` rule, so the
+  registry drops the `matmul` and `repeat_interleave` entries tracing never
+  produces ([PR](https://github.com/f-dangel/torch-jet/pull/295)).
+- The `nll_loss_backward` and `where` rules and the bias gradient of the
+  convolution backward composition build their constant-or-jet dispatch
+  with `_deflinear` instead of spelling it out
+  ([PR](https://github.com/f-dangel/torch-jet/pull/294)).
+- Build every zero Taylor coefficient through one `_zero_coeff` helper
+  (a stride-0 expanded view); `_coeff` resolves an operand's coefficient
+  for both `cat` and `_pair_linear`, replacing their per-rule copies, and
+  the Laplacian rules use the same helper
+  ([PR](https://github.com/f-dangel/torch-jet/pull/293)).
+- `_pair_linear` takes an optional primal function instead of a batched
+  variant nothing passed; the `as_strided_scatter` rule uses it for the native
+  primal rather than computing and discarding a copy, and `_check_view`
+  resolves the view's offset for both `as_strided` rules
+  ([PR](https://github.com/f-dangel/torch-jet/pull/292)).
+- Test case builders resolve their jet and constant operands with one
+  `pick_operands` helper instead of five copies of the same loop
+  ([PR](https://github.com/f-dangel/torch-jet/pull/291)).
+- The unary pointwise test cases come from one table of ops and input
+  samplers instead of one comprehension per op
+  ([PR](https://github.com/f-dangel/torch-jet/pull/290)).
+- The `scaled_dot_product_attention` test cases sweep the jet/constant operand
+  patterns and the options separately (13 cases) instead of their product (43);
+  the two axes are independent in the op's decomposition
+  ([PR](https://github.com/f-dangel/torch-jet/pull/289)).
+- The rule registry stores one rule per op instead of a `{collapsed: rule}`
+  pair of the same rule; the interpreter and compositions call it directly
+  ([PR](https://github.com/f-dangel/torch-jet/pull/287)); compositions no
+  longer compute and pass a `collapsed` flag to fetch their sub-rules
+  ([PR](https://github.com/f-dangel/torch-jet/pull/288)).
+- In the VJP sweep (`test/test_backward.py`), a case listed in `UNSUPPORTED`
+  is now expected to raise `NotImplementedError` only in the cells that reach a
+  rule; the collapsed `K < 2` cells check the mode's guard as before
+  ([PR](https://github.com/f-dangel/torch-jet/pull/281)).
+- Attention is traced on its math path, so jets of the attention VJP work on
+  every device:
+  - `jet` traces its function under the math attention backend
+    (`sdpa_kernel(SDPBackend.MATH)`), so the trace of
+    `F.scaled_dot_product_attention` contains the math-path ops instead of a
+    fused op (MPS keeps its math kernel)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/272)).
+  - Remove the adapters for the fused scaled-dot-product-attention ops (CPU,
+    CUDA flash and memory-efficient) and their layout helper, which no longer
+    appear in a trace ([PR](https://github.com/f-dangel/torch-jet/pull/273)).
+- Primitive cases for a transposed and a dilated strided convolution; the
+  VJP sweep picks them up too ([PR](https://github.com/f-dangel/torch-jet/pull/266)).
+- The `nll_loss` test cases also cover an ignored target (`ignore_index`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/277)).
+- The exact `gelu` forward rule is one elementwise rule over the closed-form
+  derivative table from PR 258 instead of a composition of
+  `erf` / `mul` / `add` rules (one Faà di Bruno pass, no products of jets);
+  the `"tanh"` variant stays a composition
+  ([PR](https://github.com/f-dangel/torch-jet/pull/268)).
+- Type annotations of the composition rules in `jet/compositions.py` name
+  the accepted types (`Tensor | JetTuple`, `| None` where allowed) instead of
+  `object` ([PR](https://github.com/f-dangel/torch-jet/pull/274)).
+- Tests of jets of VJPs over every primitive case (`test/test_backward.py`), with
+  the cases whose backward op lacks a rule marked as strict expected failures
+  ([PR](https://github.com/f-dangel/torch-jet/pull/256)).
+- Docs: the README names the commit the paper's benchmark numbers come from
+  ([PR](https://github.com/f-dangel/torch-jet/pull/254)).
+- Docs: a section on composing `jet` with PyTorch's function transforms,
+  and which direction is not implemented yet ([PR](https://github.com/f-dangel/torch-jet/pull/247)).
+- Tests that PyTorch's function transforms apply to a jet
+  (`test/test_transforms.py`): `vmap` over the input coefficients; replaces
+  the sdpa-adapter-only `vmap` test
+  ([PR](https://github.com/f-dangel/torch-jet/pull/248)).
+  - `grad` and `vjp` w.r.t. primals and coefficients
+    ([PR](https://github.com/f-dangel/torch-jet/pull/249)).
+  - `jvp` w.r.t. primals and coefficients
+    ([PR](https://github.com/f-dangel/torch-jet/pull/250)).
+- Collapsed-mode `embedding` indexes the batched table instead of vmapping the
+  op, which no longer copies the whole `(R, V, D)` table and lowers peak
+  memory ([PR](https://github.com/f-dangel/torch-jet/pull/244)).
+- `_leibniz` skips the multiply when the binomial factor is 1, which removes
+  many trivial nodes from the jet graph and speeds up eager Taylor mode
+  ([PR](https://github.com/f-dangel/torch-jet/pull/243)).
+- The test oracle's substitutes also reach calls made inside PyTorch functions
+  such as `F.multi_head_attention_forward`, which the torch-function mode does
+  not intercept ([PR](https://github.com/f-dangel/torch-jet/pull/230)).
+- The test oracle substitutes a plain-torch `scaled_dot_product_attention`,
+  since the fused CPU kernel has no double backward
+  ([PR](https://github.com/f-dangel/torch-jet/pull/222)).
+- Make division numerically more stable
+  ([PR](https://github.com/f-dangel/torch-jet/pull/225)).
+- Normalization test cases are generated by one loop (`_norm_cases`) from
+  per-normalization grids, no behaviour change
+  ([PR](https://github.com/f-dangel/torch-jet/pull/210)).
+- Test CI runs the unit and model suites as separate jobs with pytest-xdist;
+  `make test-unit` / `make test-models` targets (~6.5 min instead of ~11 min
+  per run) ([PR](https://github.com/f-dangel/torch-jet/pull/213)).
+- Shared building blocks for normalization rules (`_standardize`, `_affine`)
+  and their tests; batch norm uses them, no behaviour change
+  ([PR](https://github.com/f-dangel/torch-jet/pull/206)).
+- Cap the torchvision CNN tests at Taylor order 3 and drop their collapsed
+  `K < 2` cells; every rule stays tested at `K=5` in the unit tests
+  ([PR](https://github.com/f-dangel/torch-jet/pull/205)).
+- Run the test oracle under a substitution mode that swaps ops PyTorch cannot
+  differentiate twice (first: MPS `max_pool2d`) for equivalent ones, so every
+  torchvision model is checked against the oracle on every device
+  ([PR](https://github.com/f-dangel/torch-jet/pull/199)).
+
+## [1.0.0] - 2026-06-12
+
+First stable release: the public API (`jet`, `laplacian`, `bilaplacian`) is now
+covered by [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Note that
+`jet` builds on PyTorch's tracing internals (`make_fx`, FX, ATen overloads), so
+future PyTorch releases may still require raising the minimum supported version.
+
+### Added/New
+
+- Ship a `py.typed` marker so type checkers use the bundled type annotations
+  ([PR](https://github.com/f-dangel/torch-jet/pull/189)).
+
+- Support `torch.stack` (`aten.stack.default`) in Taylor mode (both standard and
+  collapsed modes)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/187)).
+
+- Support division in Taylor mode (`aten.div.Tensor`), including a
+  Taylor-expanded divisor (e.g. `a / b`), so `x / 2.0` and similar expressions
+  work
+  ([PR](https://github.com/f-dangel/torch-jet/pull/182)).
+
+- **Backward-incompatible.** Flatten the public API: all public functions are
+  now importable from the top level (e.g. `from jet import laplacian`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/172)).
+
 - Support `aten.t.default` (matrix transpose) in Taylor mode (both standard and
   collapsed modes)
   ([PR](https://github.com/f-dangel/torch-jet/pull/168)).
@@ -34,14 +538,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     ([PR](https://github.com/f-dangel/torch-jet/pull/151)).
   - `aten.cat.default` (dispatch now also detects jets nested in `list` args)
     ([PR](https://github.com/f-dangel/torch-jet/pull/154)).
-  - `aten.native_batch_norm.default`:
-    - eval mode (affine per channel from the running statistics)
-      ([PR](https://github.com/f-dangel/torch-jet/pull/157)).
-    - training mode (normalization from input-dependent batch statistics). The
-      rule is validated against the fused op's own autograd only up to 2nd order,
-      since PyTorch's fused `native_batch_norm` has incorrect higher-order
-      autograd in training ([pytorch/pytorch#186256](https://github.com/pytorch/pytorch/issues/186256))
-      ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
+  - `aten.native_batch_norm.default` in eval mode (affine per channel);
+    training mode is deferred until PyTorch fixes its fused op's incorrect
+    higher-order autograd in training ([pytorch/pytorch#186256](https://github.com/pytorch/pytorch/issues/186256))
+    ([PR](https://github.com/f-dangel/torch-jet/pull/157)).
 
 - Support loss functions in Taylor mode by adding jet rules for the ATen ops
   they need:
@@ -78,7 +578,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   transforms ([PR #123](https://github.com/f-dangel/torch-jet/pull/123)), and
   the `use_collapsing` flag was renamed to `collapsed` (bundled with merging
   the two jet interpreters into one;
-  [PR #132](https://github.com/f-dangel/torch-jet/pull/132)).
+  [PR #132](https://github.com/f-dangel/torch-jet/pull/132)). The two
+  signatures were later reordered so `collapsed` precedes `randomization` (and
+  `weighting`) for positional consistency
+  ([PR #183](https://github.com/f-dangel/torch-jet/pull/183)).
 
 - Add jet rules for `aten.zeros_like.default`, `aten._unsafe_view.default`,
   and `aten.squeeze.dims`. Op dispatch now forwards kwargs to the
@@ -145,6 +648,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- Fix the `collapsed=False` uncollapse path so it agrees with the collapsed
+  semantics for a non-zero highest-order coefficient `c_K`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/184)).
+
+- Fix a crash when raising a jet to an integer-valued `float` exponent (e.g.
+  `x ** 2.0`), which previously surfaced an opaque scipy `ValueError`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/179)).
+
 - Correctly handle broadcasting in `add` / `sub` between operands of different
   rank (similar to #141). In collapsed mode, two Taylor-expanded operands of
   different primal rank collided the direction dim `R` (e.g. `x + y` with shapes
@@ -187,6 +698,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/129))
 
 ### Internal
+
+- Cap the supported `torch` range at `<3` to guard against an untested
+  major-version ATen change
+  ([PR](https://github.com/f-dangel/torch-jet/pull/188)).
+
+- Document the `weighting` argument of `laplacian` with a runnable
+  weighted-Laplacian example
+  ([PR](https://github.com/f-dangel/torch-jet/pull/191)).
+
+- Exclude the experiments (`jet/exp`) from coverage and drop the coverage
+  failure gate
+  ([PR](https://github.com/f-dangel/torch-jet/pull/189)).
+
+- Publish to PyPI via Trusted Publishing (OIDC) and validate the build with
+  `twine check` plus an install/import smoke test before upload
+  ([PR](https://github.com/f-dangel/torch-jet/pull/190)).
+
+- Replace the coupled `collapsed`/`K` test parametrization with two independent
+  pytest fixtures
+  ([PR](https://github.com/f-dangel/torch-jet/pull/186)).
+
+- Raise the minimum supported `torch` to 2.10 (older versions lower
+  eval-mode batch norm to an unsupported op overload), test against a
+  torch-version matrix (`2.10.*` and latest), and enforce a coverage floor in CI
+  ([PR](https://github.com/f-dangel/torch-jet/pull/185)).
+
+- Add a CI-verified README quickstart and a live supported-operators list to
+  the introductory tutorial
+  ([PR](https://github.com/f-dangel/torch-jet/pull/181)).
+
+- Drop an unreachable interpreter dispatch branch and add a direct unit test
+  for the fused `aten.max_pool2d` rule
+  ([PR](https://github.com/f-dangel/torch-jet/pull/180)).
+
+- Pin a minimum `torch` version, declare `pydot` (needed by `visualize_graph`)
+  as a runtime dependency, and drop the unused `einops`/`numpy` core deps
+  ([PR](https://github.com/f-dangel/torch-jet/pull/178)).
+  - **Backward-incompatible.** Move `pydot` out of the core dependencies into
+    an optional `[viz]` extra; install it with `pip install jet-for-pytorch[viz]`
+    ([PR](https://github.com/f-dangel/torch-jet/pull/188)).
+
+- De-duplicate every remaining standard/collapsed primitive rule into a single
+  mode-agnostic body
+  ([PR](https://github.com/f-dangel/torch-jet/pull/177)).
+
+- De-duplicate the composite op rules and reorganize the jet rules by role into
+  `primitives` and `compositions`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/176)).
+
+- Replace the two op-dispatch tables with a single `RULES` registry and
+  de-duplicate rules shared across standard and collapsed modes
+  ([PR](https://github.com/f-dangel/torch-jet/pull/174)).
+
+- Unify the two internal jet tuple types into a single `JetTuple`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/175)).
+
+- Improve docstrings
+  ([PR](https://github.com/f-dangel/torch-jet/pull/173)).
 
 - Make `jet_add` / `jet_sub` (and collapsed) total over constant operands:
   `add` / `sub` on two constants now return the plain result instead of
@@ -274,5 +843,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Today, we are releasing a cleaned up version of the library used in the experiments for our NeurIPS 2025 paper.
 The repository also hosts the LaTeX source for the paper and poster.
 
-[Unreleased]: https://github.com/f-dangel/torch-jet/compare/0.0.1...HEAD
+[Unreleased]: https://github.com/f-dangel/torch-jet/compare/1.1.0...HEAD
+[1.1.0]: https://github.com/f-dangel/torch-jet/compare/1.0.0...1.1.0
+[1.0.0]: https://github.com/f-dangel/torch-jet/compare/0.0.1...1.0.0
 [0.0.1]: https://github.com/f-dangel/torch-jet/releases/tag/0.0.1

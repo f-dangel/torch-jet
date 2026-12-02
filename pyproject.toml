@@ -23,7 +23,7 @@ license = { text = "MIT" }
 # Add all kinds of additional classifiers as defined under
 # https://pypi.python.org/pypi?%3Aaction=list_classifiers
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.12",
@@ -31,9 +31,7 @@ classifiers = [
 dynamic = ["version"]
 # Dependencies of the project:
 dependencies = [
-    "torch",
-    "einops",
-    "numpy",
+    "torch>=2.10,<3",
     "scipy",
 ]
 
@@ -41,8 +39,14 @@ dependencies = [
 requires-python = ">=3.12"
 
 [project.optional-dependencies]
+# Dependencies needed to visualize traced graphs via `visualize_graph`
+viz = [
+    "pydot",
+]
 # Dependencies needed to run the experiments (semicolon/line-separated)
 exp = [
+    "einops",
+    "numpy",
     "memory_profiler",
     "pandas",
     "matplotlib",
@@ -55,9 +59,13 @@ exp = [
 # Dependencies needed to run the tests (semicolon/line-separated).
 test = [
     "coveralls",
+    "einops",
     "pydot",
     "pytest",
     "pytest-cov",
+    "pytest-xdist",
+    "torchvision",
+    "transformers",
 ]
 # Dependencies needed for linting (semicolon/line-separated)
 lint = [
@@ -78,9 +86,23 @@ doc = [
 
 [tool.setuptools_scm]
 
+[tool.pytest.ini_options]
+markers = [
+    "models: end-to-end tests on full models (torchvision CNNs, LLMs); run in a separate CI job",
+]
+
+[tool.coverage.run]
+# The experiments under jet/exp are not part of the shipped library; excluding
+# them keeps the coverage figure focused on the public package.
+omit = ["jet/exp/**"]
+
 
 [tool.setuptools]
 packages = ["jet"]
+
+[tool.setuptools.package-data]
+# Ship the PEP 561 marker so type checkers use the bundled annotations.
+jet = ["py.typed"]
 
 [tool.ruff]
 line-length = 88
@@ -109,6 +131,8 @@ ignore = [
     "B905",
     # Too many arguments in function definition (9 > 5)
     "PLR0913",
+    # Too many positional arguments (6 > 5), sibling of PLR0913
+    "PLR0917",
     # Magic value comparison
     "PLR2004",
     # Loop variable overwritten by assignment target
@@ -118,7 +142,7 @@ ignore = [
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
-skip-magic-trailing-comma = false
+skip-magic-trailing-comma = true
 line-ending = "auto"
 exclude = [
     ".eggs",
@@ -128,6 +152,10 @@ exclude = [
     "build",
     "dist",
 ]
+
+[tool.ruff.lint.isort]
+# Required by `skip-magic-trailing-comma = true` above
+split-on-trailing-comma = false
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["pytest.raises", "pytest.warns", "pytest.mark.skip"]

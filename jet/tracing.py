@@ -2,6 +2,7 @@
 
 from functools import partial
 from typing import Any, Callable
+from warnings import warn
 
 from torch import Tensor, ops
 from torch.func import functionalize
@@ -11,15 +12,63 @@ from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
 
 from jet.utils import PyTree
 
-# Map in-place ATen ops to their out-of-place equivalents.
-_INPLACE_TO_FUNCTIONAL = {
+# Ops the tracer leaves behind, mapped to the op each is replaced by: in-place
+# ops to their out-of-place equivalents, and ``view`` to ``reshape`` (same
+# result, never fails).
+_REPLACEMENTS = {
     ops.aten.squeeze_.dim: ops.aten.squeeze.dim,
+    ops.aten.as_strided_.default: ops.aten.as_strided.default,
+    ops.aten.add_.Scalar: ops.aten.add.Scalar,
+    ops.aten.view.default: ops.aten.reshape.default,
 }
+
+
+def _decomposed() -> dict:
+    """Collect the ATen decompositions of the backward ops traced through them.
+
+    Each decomposition is the formula a hand-written rule would compute anyway,
+    and every op in it has a rule. Only graphs that contain one of these ops
+    change. The cudnn/miopen batch-norm backward variants are deliberately
+    absent: their decomposition takes the training path, which reads batch
+    statistics the forward rule does not provide.
+
+    The table lives in the private ``torch._decomp`` module. If a torch release
+    moves it, the library stays importable and only a jet of a graph that
+    contains one of these ops raises (``NotImplementedError``, no jet rule).
+    """
+    try:
+        from torch._decomp import get_decompositions
+    except ImportError:
+        warn(
+            "torch._decomp is unavailable; jets of decomposed backward ops will raise.",
+            stacklevel=2,
+        )
+        return {}
+    return get_decompositions(
+        [
+            ops.aten.native_layer_norm_backward.default,
+            ops.aten.native_batch_norm_backward.default,
+            ops.aten._softmax_backward_data.default,
+            ops.aten._log_softmax_backward_data.default,
+            ops.aten.sigmoid_backward.default,
+            ops.aten.mse_loss_backward.default,
+        ]
+    )
+
+
+#: Backward ops that are traced through their ATen decomposition instead of
+#: getting a jet rule (see :func:`_decomposed`).
+DECOMPOSED = _decomposed()
 
 #: Fake-tensor mode skips kernel execution and just propagates shape/dtype,
 #: cutting trace time substantially on deep models. ``_allow_non_fake_inputs``
 #: is needed because callers' modules close over real ``nn.Parameter`` tensors.
-_make_fx = partial(make_fx, tracing_mode="fake", _allow_non_fake_inputs=True)
+_make_fx = partial(
+    make_fx,
+    tracing_mode="fake",
+    _allow_non_fake_inputs=True,
+    decomposition_table=DECOMPOSED,
+)
 
 
 def capture_graph(
@@ -33,20 +82,29 @@ def capture_graph(
     through pytree containers, so ``mock_args`` is flattened and ``f`` is
     traced over those flat leaves. To call the captured graph with ``f``'s
     original pytree shape, use the second return value, ``in_spec``, to
-    flatten new arguments in the order the graph expects::
+    flatten new arguments in the order the graph expects:
 
-        mod, in_spec = capture_graph(f, mock_args)
-        out = mod(*in_spec.flatten_up_to(args))
+    ```python
+    mod, in_spec = capture_graph(f, mock_args)
+    out = mod(*in_spec.flatten_up_to(args))
+    ```
 
     Output structure is passed through unchanged -- whatever ``f`` returns
     (single tensor, tuple, dict, arbitrary pytree), ``make_fx``'s pytree
     codegen reconstructs on each call.
 
+    Two small passes clean up the traced graph: in-place ops are replaced by
+    their out-of-place equivalents, and ``aten.view`` by ``aten.reshape``.
+    ``make_fx`` bakes the trace-time strides into every ``view``; a compiler
+    (e.g. inductor) may lay out an upstream tensor differently and then refuse
+    the ``view``, whereas ``reshape`` views where it can and copies otherwise.
+
     Args:
         f: Callable to trace (plain function, ``nn.Module``, ``GraphModule``,
             etc.). May accept pytrees of tensors as positional args.
         mock_args: Mock inputs (pytrees of tensors) matching ``f``'s positional
-            args, provided as a tuple. Only shapes and dtypes matter.
+            args, provided as a tuple. Only shapes and dtypes matter, so the
+            same tensor may be passed for several arguments.
 
     Returns:
         A pair ``(mod, in_spec)`` where ``mod`` is a ``GraphModule`` whose
@@ -58,6 +116,14 @@ def capture_graph(
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
+
+    Examples:
+        >>> from torch import allclose, ones, sin, zeros
+        >>> from jet import capture_graph
+        >>> mod, in_spec = capture_graph(sin, (zeros(3),))
+        >>> x = ones(3)
+        >>> allclose(mod(*in_spec.flatten_up_to((x,))), sin(x))
+        True
     """
     if not isinstance(mock_args, tuple):
         raise TypeError(
@@ -70,11 +136,106 @@ def capture_graph(
     def flat_f(*flat_tensors: Tensor) -> PyTree[Tensor]:
         return f(*tree_unflatten(list(flat_tensors), in_spec))
 
-    mod = _make_fx(functionalize(flat_f))(*flat_mocks)
-    _replace_inplace_ops(mod)
+    mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
+    _replace_ops(mod)
     mod.graph.eliminate_dead_code()
     mod.recompile()
     return mod, in_spec
+
+
+def freeze(
+    f: Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]],
+    args: tuple[PyTree[Tensor], ...],
+) -> Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]]:
+    """Trace ``f`` once on ``args`` and return a callable on the same pytree.
+
+    The callable returned by :func:`jet.jet` interprets the captured graph of
+    ``f`` node by node at call time, so the Taylor order, the number of
+    directions, and the leaf shapes may change between calls. Dynamo cannot
+    trace that interpreter, so ``torch.compile`` does not work on it. This
+    helper captures the graph of the jet computation for one fixed set of
+    arguments and wraps it in a callable that takes the same pytree, which
+    ``torch.compile`` handles.
+
+    Everything is fixed at trace time: the pytree structure of ``args`` (for
+    jet arguments: the order ``K``, the direction count ``R``, and collapsed
+    or not), and every leaf's shape, dtype, and device. A ``None`` leaf (a
+    jet's symbolic-zero coefficient, see :func:`jet.jet`) must be ``None`` at
+    call time too. Calling the frozen function with different arguments
+    raises. The plain jet callable stays flexible.
+
+    Args:
+        f: Callable to trace (e.g. a jet function). May accept pytrees of
+            tensors as positional args.
+        args: Positional arguments (pytrees of tensors) to trace ``f`` on,
+            provided as a tuple.
+
+    Returns:
+        A callable that accepts arguments of the same pytree structure,
+        shapes, dtypes, and devices as ``args`` and runs the captured graph.
+
+    Raises:
+        ValueError: At call time, if the arguments differ from ``args`` in
+            pytree structure or in a leaf's shape, dtype, or device.
+
+    Examples:
+        >>> from torch import allclose, ones, sin, zeros
+        >>> from jet import freeze
+        >>> frozen = freeze(sin, (zeros(3),))
+        >>> allclose(frozen(ones(3)), sin(ones(3)))
+        True
+    """
+    mod, in_spec = capture_graph(f, args)
+    leaves = tree_flatten(args)[0]
+    signature = [None if t is None else (t.shape, t.dtype, t.device) for t in leaves]
+
+    def frozen(*new_args: PyTree[Tensor]) -> PyTree[Tensor]:
+        new_leaves, new_spec = tree_flatten(new_args)
+        if new_spec != in_spec:
+            raise ValueError(
+                f"frozen function expects {len(leaves)} tensor leaves with the "
+                f"trace-time pytree structure, got {len(new_leaves)} leaves with "
+                "a different structure (order, direction count, or nesting)."
+            )
+        for i, (t, sig) in enumerate(zip(new_leaves, signature)):
+            if sig is None:
+                if t is not None:
+                    raise ValueError(f"leaf {i} was None at trace time, got a tensor.")
+                continue
+            shape, dtype, device = sig
+            if t is None:
+                raise ValueError(f"leaf {i} was a tensor at trace time, got None.")
+            if (t.shape, t.dtype, t.device) != (shape, dtype, device):
+                raise ValueError(
+                    f"leaf {i} has shape {tuple(t.shape)}, dtype {t.dtype}, "
+                    f"device {t.device}; expected shape {tuple(shape)}, dtype "
+                    f"{dtype}, device {device}."
+                )
+        return mod(*new_leaves)
+
+    return frozen
+
+
+def _distinct(leaves: list[Any]) -> list[Any]:
+    """Replace every repeated tensor object by a view of itself.
+
+    ``make_fx`` tells its inputs apart by object identity: a tensor passed
+    twice would be traced as one input. A view is a new object on the same
+    memory, so nothing is copied.
+
+    Args:
+        leaves: The flat leaves to trace on (tensors or ``None``).
+
+    Returns:
+        The leaves, with pairwise distinct tensor objects.
+    """
+    seen, out = set(), []
+    for m in leaves:
+        if isinstance(m, Tensor) and id(m) in seen:
+            m = m.view_as(m)
+        seen.add(id(m))
+        out.append(m)
+    return out
 
 
 def _assert_traceable_signature(args: tuple[Any, ...]) -> None:
@@ -108,12 +269,12 @@ def _assert_traceable_signature(args: tuple[Any, ...]) -> None:
         )
 
 
-def _replace_inplace_ops(mod: GraphModule) -> None:
-    """Replace in-place operations with their out-of-place equivalents.
+def _replace_ops(mod: GraphModule) -> None:
+    """Retarget every node whose op is a key of ``_REPLACEMENTS``.
 
     Args:
         mod: The graph module to modify in place.
     """
     for node in mod.graph.nodes:
-        if node.op == "call_function" and node.target in _INPLACE_TO_FUNCTIONAL:
-            node.target = _INPLACE_TO_FUNCTIONAL[node.target]
+        if node.op == "call_function" and node.target in _REPLACEMENTS:
+            node.target = _REPLACEMENTS[node.target]

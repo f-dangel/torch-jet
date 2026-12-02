@@ -4,34 +4,51 @@ This module defines the `JetInterpreter`, which extends `torch.fx.Interpreter`
 to execute a traced PyTorch computation graph while substituting ATen operations
 with their Taylor mode (jet) equivalents on-the-fly. Unlike the graph-rewriting
 approach of a `Transformer`, the interpreter propagates real values (or proxy
-tensors under `make_fx`) and uses `isinstance` against the chosen jet type to
+tensors under `make_fx`) and uses `isinstance` against ``JetTuple`` to
 distinguish Taylor-expanded arguments from constants.
 
 The same interpreter handles both standard and collapsed Taylor mode via the
-``collapsed`` constructor flag, which selects the dispatch table
-(``MAPPING`` vs ``COLLAPSED_MAPPING``) and the placeholder wrapper
-(``JetTuple`` vs ``CollapsedJetTuple``).
+``collapsed`` constructor flag, which wraps placeholders as
+``JetTuple(..., collapsed=...)``. Each op has one rule in the shared ``RULES``
+registry (:mod:`jet._rules`), which reads the mode off its jet arguments.
 """
 
 from typing import Any
 
-from torch import Tensor, zeros_like
+from torch import Tensor
 from torch.fx import GraphModule, Interpreter
+from torch.fx.immutable_collections import immutable_dict, immutable_list
 from torch.fx.node import Argument, Target
-from torch.utils._pytree import tree_map
+from torch.utils._pytree import tree_leaves, tree_map
 
-from jet.collapsed_operations import COLLAPSED_MAPPING, CollapsedJetTuple
-from jet.operations import MAPPING, JetTuple
+from jet._rules import RULES
+from jet.primitives import JetTuple, _has_jet_arg, _slot_shape
 from jet.utils import Jet, PyTree
 
-_JetTypes = (JetTuple, CollapsedJetTuple)
+
+def _mutable(tree: PyTree[Jet]) -> PyTree[Jet]:
+    """Replace fx's immutable lists and dicts in an output by ``list`` and ``dict``.
+
+    The interpreter hands back an output's lists and dicts as immutable ones,
+    which cannot be modified or passed back in as an argument.
+    """
+
+    def rebuild(node: Any) -> Any:
+        if isinstance(node, immutable_list):
+            return [_mutable(n) for n in node]
+        if isinstance(node, immutable_dict):
+            return {key: _mutable(n) for key, n in node.items()}
+        return node
+
+    immutable = (immutable_list, immutable_dict)
+    return tree_map(rebuild, tree, is_leaf=lambda x: isinstance(x, immutable))
 
 
 class JetInterpreter(Interpreter):
     """Interpreter that swaps in jet operations during execution.
 
     For each ``call_function`` node, the interpreter checks whether any
-    positional argument is a jet tuple (a Taylor-expanded value). If so, it
+    argument is a jet tuple (a Taylor-expanded value). If so, it
     dispatches to the corresponding jet operation from the configured mapping;
     otherwise it falls through to the original ATen operation. The Taylor-
     expansion order ``K`` is inferred inside each jet op from its arguments (a
@@ -39,49 +56,39 @@ class JetInterpreter(Interpreter):
 
     Args:
         module: The traced computation graph module to interpret.
-        collapsed: If ``True``, propagate ``CollapsedJetTuple`` values and
-            dispatch via ``COLLAPSED_MAPPING`` (collapsed Taylor mode, where
-            the highest-order coefficient is already summed over directions).
-            If ``False`` (default), propagate ``JetTuple`` values and dispatch
-            via ``MAPPING`` (standard Taylor mode).
+        collapsed: If ``True``, propagate collapsed ``JetTuple`` values
+            (collapsed Taylor mode, where the highest-order coefficient is
+            already summed over directions). If ``False`` (default), propagate
+            standard ``JetTuple`` values.
     """
 
     def __init__(self, module: GraphModule, collapsed: bool = False) -> None:
         """Initialize the JetInterpreter."""
         super().__init__(module)
         self.collapsed: bool = collapsed
-        self.jet_type: type = CollapsedJetTuple if collapsed else JetTuple
-        self.mapping: dict = COLLAPSED_MAPPING if collapsed else MAPPING
-        self.label: str = "collapsed jet" if collapsed else "jet"
 
-    def run(
-        self,
-        derivative_order: int,
-        collapsed_directions: int | None,
-        *args: Tensor,
-        **kwargs: Any,
-    ) -> PyTree[Jet]:
+    def run(self, K: int, R: int | None, *args: Tensor, **kwargs: Any) -> PyTree[Jet]:
         """Run the graph, then unwrap interpreter-internal jet types.
 
-        ``derivative_order`` (``K``) and ``collapsed_directions`` (``R``)
-        come from the validator that already inspected ``args``; passing them
-        explicitly avoids re-deriving them from ``args[0]`` here. Used by
-        :meth:`_normalize` to expand constant outputs to the right shapes.
+        ``K`` and ``R`` come from the validator that already inspected
+        ``args``; passing them explicitly avoids re-deriving them from
+        ``args[0]`` here. Used by :meth:`_normalize` to expand constant
+        outputs to the right shapes.
         """
         result = super().run(*args, **kwargs)
-        return self._normalize(result, derivative_order, collapsed_directions)
+        return _mutable(self._normalize(result, K, R))
 
     def placeholder(
         self, target: Target, args: tuple[Argument, ...], kwargs: dict[str, Any]
     ) -> Any:
-        """Wrap each placeholder value in ``self.jet_type``."""
+        """Wrap each placeholder value in a ``JetTuple``."""
         value = super().placeholder(target, args, kwargs)
-        return self.jet_type(value)
+        return JetTuple(value, collapsed=self.collapsed)
 
     def call_function(
         self, target: Target, args: tuple[Argument, ...], kwargs: dict[str, Any]
     ) -> Any:
-        """Dispatch to ``self.mapping[target]`` when any arg is a jet tuple.
+        """Dispatch to ``RULES[target]`` when any arg is a jet tuple.
 
         Args:
             target: The function or callable to execute.
@@ -94,86 +101,66 @@ class JetInterpreter(Interpreter):
         Raises:
             NotImplementedError: If a Taylor-dependent op has no jet rule.
         """
-
-        # Jets may appear at the top level or nested one level inside a ``list``
-        # arg (e.g. ``aten.cat([j1, j2], dim)``). Only ``list`` args are scanned,
-        # not ``tuple``: multi-output ops (e.g. ``max_pool2d_with_indices``)
-        # return a ``tuple`` whose element 0 is a jet, and the following
-        # ``getitem`` must fall through to the default op, not dispatch here.
-        def _jet_in(a: Argument) -> bool:
-            if isinstance(a, self.jet_type):
-                return True
-            if isinstance(a, list):
-                return any(isinstance(e, self.jet_type) for e in a)
-            return False
-
-        has_jet_arg = any(_jet_in(a) for a in args)
-        if has_jet_arg:
-            if target not in self.mapping:
+        if _has_jet_arg((*args, *kwargs.values())):
+            rule = RULES.get(target)
+            if rule is None:
                 raise NotImplementedError(
-                    f"No {self.label} rule for {target}. "
-                    "Please file an issue or add a rule."
+                    f"No jet rule for {target}. Please file an issue."
                 )
-            return self.mapping[target](*args, **kwargs)
+            result = rule(*args, **kwargs)
+            self._check_collapsed(result, target)
+            return result
         return super().call_function(target, args, kwargs)
 
+    def _check_collapsed(self, result: Any, target: Target) -> None:
+        """Assert every ``JetTuple`` a rule returns matches the run's mode.
+
+        A single, central guard: if a rule builds its output with the wrong
+        ``collapsed`` flag, the mismatch is caught here -- at the dispatch site,
+        naming the op -- instead of surfacing later as an opaque shape error.
+        """
+        for leaf in tree_leaves(result, is_leaf=lambda x: isinstance(x, JetTuple)):
+            if isinstance(leaf, JetTuple) and leaf.collapsed != self.collapsed:
+                raise RuntimeError(
+                    f"the jet rule for {target} returned a JetTuple with "
+                    f"collapsed={leaf.collapsed}, but the interpreter is running "
+                    f"in collapsed={self.collapsed} mode"
+                )
+
     def _normalize(
-        self,
-        result: PyTree[JetTuple | CollapsedJetTuple | Tensor],
-        derivative_order: int,
-        collapsed_directions: int | None,
+        self, result: PyTree[JetTuple | Tensor], K: int, R: int | None
     ) -> PyTree[Jet]:
         """Convert the pytree-of-jets into a pytree of plain tuples.
 
-        Each ``self.jet_type`` leaf becomes a plain ``(f_0, ..., f_K)`` tuple.
+        Each ``JetTuple`` leaf becomes a plain ``(f_0, ..., f_K)`` tuple; its
+        symbolic-zero (``None``) coefficients are materialized as dense zeros.
         Constant tensor leaves (outputs that do not depend on the inputs) are
-        expanded to zero-coefficient jets matching the mode's shape contract:
-        standard returns ``K`` zeros of the primal's shape; collapsed returns
-        ``K - 1`` zeros of shape ``(R, *S)`` plus one zero of ``S``.
+        expanded to zero-coefficient jets. Both follow the mode's shape
+        contract: standard returns ``K`` zeros of the primal's shape; collapsed
+        returns ``K - 1`` zeros of shape ``(R, *S)`` plus one zero of ``S``.
         """
 
         def _normalize_leaf(node: Any) -> Jet:
-            if isinstance(node, _JetTypes):
-                return tuple(node)
+            if not isinstance(node, JetTuple):
+                node = (node, *[None] * K)  # give a constant K symbolic zeros
+            primal, *coeffs = node
             return (
-                node,
-                *self._zero_coeffs(node, derivative_order, collapsed_directions),
+                primal,
+                *(
+                    self._dense_zero(primal, k, K, R) if c is None else c
+                    for k, c in enumerate(coeffs, start=1)
+                ),
             )
 
         return tree_map(
-            _normalize_leaf,
-            result,
-            is_leaf=lambda x: isinstance(x, (*_JetTypes, Tensor)),
+            _normalize_leaf, result, is_leaf=lambda x: isinstance(x, (JetTuple, Tensor))
         )
 
-    def _zero_coeffs(
-        self,
-        primal: Tensor,
-        derivative_order: int,
-        collapsed_directions: int | None,
-    ) -> list[Tensor]:
-        """Build ``derivative_order`` zero-coefficients for a constant output leaf.
+    def _dense_zero(self, primal: Tensor, k: int, K: int, R: int | None) -> Tensor:
+        """A dense zero for the order-``k`` coefficient of a leaf with ``primal``.
 
-        Each returned tensor is a distinct allocation; sharing one
-        ``zeros_like`` across coefficient slots would make in-place mutation
-        of one slot mutate all the others.
-
-        Raises:
-            ValueError: If ``self.collapsed`` and ``collapsed_directions`` is
-                ``None``. The validator guarantees ``R`` is set for any
-                collapsed call (``K >= 2`` forces at least one batched
-                coefficient), so this should be unreachable from the public
-                API; an explicit raise (rather than ``assert``) keeps the
-                contract visible under ``python -O``.
+        Used for a constant leaf and for a symbolic-zero coefficient of a jet
+        leaf (see :func:`_slot_shape`). Every slot gets its own allocation, so
+        mutating one coefficient in place never changes another.
         """
-        if not self.collapsed:
-            return [zeros_like(primal) for _ in range(derivative_order)]
-        if collapsed_directions is None:
-            raise ValueError(
-                "Constant output in collapsed mode requires R; the caller "
-                "should have derived it from a jet tuple input."
-            )
-        return [
-            primal.new_zeros(collapsed_directions, *primal.shape)
-            for _ in range(derivative_order - 1)
-        ] + [zeros_like(primal)]
+        return primal.new_zeros(_slot_shape(primal, k, K, self.collapsed, R))

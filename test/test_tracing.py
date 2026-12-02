@@ -4,22 +4,28 @@
 functional equivalents, but fails to do so for ``squeeze_.dim`` (e.g. when
 tracing ``Linear(3, 1)`` with a 1-d input). The first test documents this
 PyTorch limitation and acts as a regression detector -- if PyTorch fixes this
-upstream, the test will fail, signaling that ``_replace_inplace_ops`` in
-``jet/tracing.py`` may no longer be needed.
+upstream, the test will fail, signaling that the in-place entries of
+``_REPLACEMENTS`` in ``jet/tracing.py`` may no longer be needed.
 
 The second test verifies that ``capture_graph`` works around this limitation by
 explicitly replacing ``squeeze_.dim`` after tracing, ensuring the resulting
 graph is fully functional.
+
+Another test checks that ``capture_graph`` rewrites ``aten.view`` to
+``aten.reshape``: a ``view`` carries the trace-time strides, which a compiler
+such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 """
 
-from pytest import mark
-from torch import ops, rand
+from pytest import mark, raises
+from torch import matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import Linear
 from torch.testing import assert_close
 
-from jet.tracing import capture_graph
+from jet import jet
+from jet.tracing import _distinct, capture_graph, freeze
+from test.utils import make_jet_args
 
 
 def _uses_squeeze_inplace(mod) -> bool:
@@ -44,6 +50,22 @@ def test_capture_graph_replaces_squeeze_():
     x = rand(3)
     mod, _ = capture_graph(f, (x,))
     assert not _uses_squeeze_inplace(mod)
+
+
+def test_capture_graph_replaces_view():
+    """capture_graph rewrites view to reshape and the graph still matches f."""
+    f = matmul  # 3-d matmul decomposes to expand + view + bmm
+    x, y = rand(2, 3, 4), rand(2, 4, 5)
+    mod, _ = capture_graph(f, (x, y))
+    assert not any(n.target == ops.aten.view.default for n in mod.graph.nodes)
+    assert any(n.target == ops.aten.reshape.default for n in mod.graph.nodes)
+    assert_close(mod(x, y), f(x, y))
+
+
+def test_capture_graph_rejects_non_tuple_mock_args():
+    """capture_graph requires mock_args to be a tuple (not a bare tensor)."""
+    with raises(TypeError, match="must be a tuple"):
+        capture_graph(sin, zeros(3))
 
 
 @mark.xfail(
@@ -72,3 +94,31 @@ def test_make_fx_supports_dict_arg_after_tuple_arg():
     args = ((rand(2),), {"x": rand(2), "y": rand(2)})
     expected = args[0][0] + args[1]["x"] + args[1]["y"]
     assert_close(graph(*args), expected)
+
+
+def test_freeze_fixes_symbolic_zero_leaves():
+    """A ``None`` leaf at trace time must stay ``None``; its value matches a zero."""
+    jet_f = jet(sin, (zeros(3),))
+    x, v = rand(3), rand(3)
+    frozen = freeze(jet_f, ((x, v, None),))
+    assert_close(frozen((x, v, None)), jet_f((x, v, zeros_like(x))))
+    with raises(ValueError, match="was None at trace time"):
+        frozen((x, v, zeros_like(x)))
+    frozen = freeze(jet_f, ((x, v, zeros_like(x)),))
+    with raises(ValueError, match="was a tensor at trace time"):
+        frozen((x, v, None))
+
+
+def test_jet_with_one_tensor_as_both_mocks():
+    """Two arguments traced on one mock tensor stay two separate inputs."""
+    mock = zeros(3)
+    a, b = make_jet_args((rand(3), rand(3)), K=2)
+    assert_close(jet(sub, (mock, mock))(a, b), tuple(map(sub, a, b)))
+
+
+def test_distinct_views_a_repeated_tensor():
+    """A repeated tensor becomes a new object on the same memory: no copy."""
+    x = rand(3)
+    first, none, second = _distinct([x, None, x])
+    assert first is x and none is None
+    assert second is not x and second.data_ptr() == x.data_ptr()

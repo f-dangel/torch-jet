@@ -23,10 +23,10 @@ from torch import compile as torch_compile
 from torch.func import hessian, jacrev, jvp, vmap
 from torch.nn import Linear, Sequential, Tanh
 
-from jet.bilaplacian import bilaplacian as jet_bilaplacian
+from jet import bilaplacian as jet_bilaplacian
+from jet import common_subexpression_elimination
+from jet import laplacian as jet_laplacian
 from jet.exp.utils import measure_peak_memory, measure_time, to_string
-from jet.laplacian import laplacian as jet_laplacian
-from jet.simplify import common_subexpression_elimination
 from jet.tracing import capture_graph
 from jet.utils import run_seeded, sample
 from jet.weighted_laplacian import get_weighting
@@ -367,10 +367,7 @@ def bilaplacian_function(
     elif strategy in {"jet_naive", "jet_simplified"}:
         collapsed = strategy == "jet_simplified"
         bilap_fn = jet_bilaplacian(
-            f,
-            (dummy_x,),
-            randomization=randomization,
-            collapsed=collapsed,
+            f, (dummy_x,), randomization=randomization, collapsed=collapsed
         )
         bilap_fn, _ = capture_graph(bilap_fn, (dummy_x,))
         common_subexpression_elimination(bilap_fn.graph)
@@ -497,9 +494,7 @@ def get_function_and_description(
     kwargs = {"randomization": randomization}
     if operator == "weighted-laplacian":
         kwargs["weighting"] = get_weighting(
-            X[0],
-            ("diagonal_increments", rank_ratio),
-            randomization=randomization,
+            X[0], ("diagonal_increments", rank_ratio), randomization=randomization
         )
 
     factory = {

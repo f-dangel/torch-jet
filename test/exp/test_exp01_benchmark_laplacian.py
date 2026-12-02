@@ -6,19 +6,19 @@ from pytest import mark
 from torch import rand, sigmoid, vmap
 from torch.testing import assert_close
 
-from jet.bilaplacian import (
+from jet._bilaplacian import (
     SUPPORTED_DISTRIBUTIONS as BILAPLACIAN_SUPPORTED_DISTRIBUTIONS,
 )
+from jet._laplacian import SUPPORTED_DISTRIBUTIONS as LAPLACIAN_SUPPORTED_DISTRIBUTIONS
 from jet.exp.exp01_benchmark_laplacian.execute import (
     SUPPORTED_STRATEGIES,
     bilaplacian_function,
     laplacian_function,
 )
-from jet.laplacian import SUPPORTED_DISTRIBUTIONS as LAPLACIAN_SUPPORTED_DISTRIBUTIONS
 from jet.utils import run_seeded
 from jet.weighted_laplacian import get_weighting
-from test.test_bilaplacian import bilaplacian
-from test.test_laplacian import (
+from test.test__bilaplacian import bilaplacian
+from test.test__laplacian import (
     WEIGHT_IDS,
     WEIGHTS,
     _check_mc_convergence,
@@ -79,9 +79,7 @@ def test_laplacian_functions(
 
 @mark.parametrize("weights", WEIGHTS, ids=WEIGHT_IDS)
 @mark.parametrize(
-    "distribution",
-    LAPLACIAN_SUPPORTED_DISTRIBUTIONS,
-    ids=lambda d: f"distribution={d}",
+    "distribution", LAPLACIAN_SUPPORTED_DISTRIBUTIONS, ids=lambda d: f"distribution={d}"
 )
 @mark.parametrize("config", EXP01_CASES, ids=lambda c: c["id"])
 def test_randomized_laplacian_functions_identical(
@@ -135,9 +133,7 @@ def test_randomized_laplacian_functions_identical(
 @mark.parametrize("weights", WEIGHTS, ids=WEIGHT_IDS)
 @mark.parametrize("strategy", SUPPORTED_STRATEGIES, ids=lambda s: f"strategy={s}")
 @mark.parametrize(
-    "distribution",
-    LAPLACIAN_SUPPORTED_DISTRIBUTIONS,
-    ids=lambda d: f"distribution={d}",
+    "distribution", LAPLACIAN_SUPPORTED_DISTRIBUTIONS, ids=lambda d: f"distribution={d}"
 )
 @mark.parametrize("config", EXP01_CASES, ids=lambda c: c["id"])
 def test_randomized_laplacian_functions_converge(
@@ -161,7 +157,7 @@ def test_randomized_laplacian_functions_converge(
             used that has diagonal elements that are increments of 1 starting from 1.
         device: Device to run the test on.
         max_num_chunks: Maximum number of chunks to accumulate. Default: `128`.
-        chunk_size: Number of samples per chunk. Default: `64`.
+        chunk_size: Number of samples per chunk. Default: `128`.
         target_rel_error: Target relative error for convergence. Default: `5e-2`.
     """
     f, (X,) = setup_case(config, device)

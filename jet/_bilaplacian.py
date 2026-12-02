@@ -2,9 +2,10 @@
 
 from typing import Callable
 
-from torch import Tensor, eye, triu_indices, zeros, zeros_like
+from torch import Tensor, eye, triu_indices
 
-from jet import _uncollapsed_via_vmap, jet
+from jet._jet import _uncollapsed_via_vmap, jet
+from jet.primitives import _zero_coeff
 from jet.ttc_coefficients import compute_all_gammas
 from jet.utils import (
     PyTree,
@@ -45,8 +46,8 @@ def _set_up_taylor_coefficients(x: Tensor) -> tuple[Tensor, Tensor, Tensor]:
 def bilaplacian(
     f: Callable[[Tensor], Tensor],
     mock_args: tuple[PyTree[Tensor], ...],
-    randomization: tuple[str, int] | None = None,
     collapsed: bool = True,
+    randomization: tuple[str, int] | None = None,
 ) -> Callable[[*tuple[PyTree[Tensor], ...]], Tensor]:
     r"""Transform f into a function that computes the Bi-Laplacian.
 
@@ -72,16 +73,18 @@ def bilaplacian(
             tuple matching ``f``'s positional arguments. Only shapes and dtypes
             matter, not the values. Currently must be a one-tuple of a single
             tensor.
-        randomization: Optional tuple containing the distribution type and number
-            of samples for randomized Bi-Laplacian. If provided, the Bi-Laplacian
-            will be computed using Monte-Carlo sampling. The first element is the
-            distribution type (must be 'normal'), and the second is the number of
-            samples to use. Default is `None`.
         collapsed: Whether to use collapsed Taylor mode. If ``True``
             (default), uses the collapsed dispatch path
             (``JetInterpreter(..., collapsed=True)``) that directly propagates
             the summed fourth-order coefficient. If ``False``, propagates full
             4-jets over all directions via ``vmap`` and sums afterward.
+            Collapsed mode is the more efficient default: propagating the
+            summed coefficient moves smaller tensors through the graph.
+        randomization: Optional tuple containing the distribution type and number
+            of samples for randomized Bi-Laplacian. If provided, the Bi-Laplacian
+            will be computed using Monte-Carlo sampling. The first element is the
+            distribution type (must be 'normal'), and the second is the number of
+            samples to use. Default is `None`.
 
     Returns:
         A plain Python callable ``bilap_f(*args)`` that maps ``x → bilap(f(x))``.
@@ -92,7 +95,7 @@ def bilaplacian(
         >>> from torch import manual_seed, rand, zeros
         >>> from torch.func import hessian
         >>> from torch.nn import Linear, Tanh, Sequential
-        >>> from jet.bilaplacian import bilaplacian
+        >>> from jet import bilaplacian
         >>> _ = manual_seed(0) # make deterministic
         >>> f = Sequential(Linear(3, 1), Tanh())
         >>> x0 = rand(3)
@@ -117,6 +120,12 @@ def bilaplacian(
         else _uncollapsed_via_vmap(f, mock_args, randomization)
     )
 
+    # weights of the 4th coefficients along the three sets of directions
+    gammas = compute_all_gammas((2, 2))
+    gamma_4_4 = float(compute_all_gammas((4,))[(4,)])
+    w1 = (gamma_4_4 + 2 * (in_dim - 1) * float(gammas[(4, 0)])) / 24
+    w2, w3 = 2 * float(gammas[(3, 1)]) / 24, 2 * float(gammas[(2, 2)]) / 24
+
     def _eval_4jet(x: Tensor, X1: Tensor) -> Tensor:
         """Evaluate the 4-jet for directions X1 and return the 4th coefficient.
 
@@ -127,12 +136,15 @@ def bilaplacian(
         Returns:
             The (collapsed or summed) 4th-order coefficient.
         """
-        z = zeros_like(x)
-        R = X1.shape[0]
-        Z = zeros(R, *in_shape, dtype=x.dtype, device=x.device)
-        result = require_single_tensor_output(cjet_f((x, X1, Z, Z, z)), "bilaplacian")
-        _, _, _, _, F4 = result
-        return F4
+        # Only the first input coefficient is nonzero. The collapsed path passes
+        # symbolic zeros (``None``), so the rules skip their terms; the
+        # uncollapsed path wraps a standard jet in ``vmap`` and must pass real
+        # zero tensors.
+        if collapsed:
+            z = Z = None
+        else:
+            z, Z = _zero_coeff(x, in_shape), _zero_coeff(x, (X1.shape[0], *in_shape))
+        return require_single_tensor_output(cjet_f((x, X1, Z, Z, z)), "bilaplacian")[4]
 
     def bilap_f(*args: PyTree[Tensor]) -> Tensor:
         """Compute the Bi-Laplacian of the function at the input tensor.
@@ -158,26 +170,9 @@ def bilaplacian(
             return F4 / (3 * num_samples)
 
         C1, C2, C3 = _set_up_taylor_coefficients(x)
-        D = in_dim
-
-        gamma_4_4 = float(compute_all_gammas((4,))[(4,)])
-        gammas = compute_all_gammas((2, 2))
-        gamma_4_0 = float(gammas[(4, 0)])
-        F4_1 = _eval_4jet(x, C1)
-        factor1 = (gamma_4_4 + 2 * (D - 1) * gamma_4_0) / 24
-        term1 = factor1 * F4_1
-
-        if D == 1:
+        term1 = w1 * _eval_4jet(x, C1)
+        if in_dim == 1:
             return term1
-
-        gamma_3_1 = float(gammas[(3, 1)])
-        F4_2 = _eval_4jet(x, C2)
-        term2 = 2 * gamma_3_1 / 24 * F4_2
-
-        gamma_2_2 = float(gammas[(2, 2)])
-        F4_3 = _eval_4jet(x, C3)
-        term3 = 2 * gamma_2_2 / 24 * F4_3
-
-        return term1 + term2 + term3
+        return term1 + w2 * _eval_4jet(x, C2) + w3 * _eval_4jet(x, C3)
 
     return bilap_f

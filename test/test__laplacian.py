@@ -9,18 +9,14 @@ from torch.func import hessian
 from torch.linalg import norm
 from torch.testing import assert_close
 
-from jet.laplacian import SUPPORTED_DISTRIBUTIONS
-from jet.laplacian import laplacian as jet_laplacian
+from jet import laplacian as jet_laplacian
+from jet._laplacian import SUPPORTED_DISTRIBUTIONS
 from jet.utils import run_seeded
 from jet.weighted_laplacian import C_func_diagonal_increments, get_weighting
 from test.utils import SCALAR_OUTPUT_CASES as LAPLACIAN_CASES
 from test.utils import setup_case, tolerances_for
 
-WEIGHTS = [
-    None,
-    "diagonal_increments",
-    ("diagonal_increments", 0.5),
-]
+WEIGHTS = [None, "diagonal_increments", ("diagonal_increments", 0.5)]
 WEIGHT_IDS = [
     "standard-laplacian",
     "weighted-laplacian",
@@ -98,7 +94,6 @@ def get_coefficients(x: Tensor, weights: str | None | tuple[str, float]) -> Tens
     raise ValueError(f"Unsupported {weights=}.")
 
 
-@mark.parametrize("collapsed", [True, False], ids=["collapsed", "standard"])
 @mark.parametrize("weights", WEIGHTS, ids=WEIGHT_IDS)
 @mark.parametrize("config", LAPLACIAN_CASES, ids=lambda c: c["id"])
 def test_Laplacian(
@@ -129,7 +124,6 @@ def test_Laplacian(
     assert_close(lap_rev, lap_fn, **tolerances_for(device))
 
 
-@mark.parametrize("collapsed", [True, False], ids=["collapsed", "standard"])
 @mark.parametrize("weights", WEIGHTS, ids=WEIGHT_IDS)
 @mark.parametrize(
     "distribution", SUPPORTED_DISTRIBUTIONS, ids=lambda d: f"distribution={d}"

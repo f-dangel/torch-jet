@@ -14,9 +14,11 @@ from torch import Tensor, cos, manual_seed, ones_like, rand, sin, zeros_like
 from torch.func import hessian
 from torch.nn import Linear, Sequential, Tanh
 
-from jet import jet
-from jet.tracing import capture_graph
-from jet.utils import visualize_graph
+from jet import capture_graph, jet, visualize_graph
+
+# Use the Taylor-mode concept diagram (shown below) as the gallery thumbnail.
+# Path is relative to the mkdocs ``docs_dir``.
+# mkdocs_gallery_thumbnail_path = 'examples/01_taylor_mode.png'
 
 HEREDIR = path.dirname(path.abspath(__name__))
 # We need to store figures here so they will be picked up in the built doc
@@ -106,7 +108,7 @@ _ = manual_seed(0)  # make deterministic
 ### Scalar-to-scalar Function
 #
 # Let's make computing higher-order derivatives with Taylor mode concrete, sticking to
-# the scalar case from a above with a function $f : \mathbb{R} \to \mathbb{R}$.
+# the scalar case from above with a function $f : \mathbb{R} \to \mathbb{R}$.
 # We will illustrate how to compute the second-order derivative $f''(x)$, and hence
 # use the 2-jet of $f$, whose propagation is (re-stated from above)
 # $$
@@ -133,7 +135,7 @@ f_jet = jet(f, (x,))  # propagates (x₀, x₁, ..., x_K) ↦ (f₀, f₁, ..., 
 
 x0 = x
 x1 = ones_like(x)
-x2 = zeros_like(x)
+x2 = x.new_zeros(()).expand(x.shape)  # stride-0 view of one zero element
 
 # Evaluate the second derivative
 f0, f1, f2 = f_jet((x0, x1, x2))
@@ -161,7 +163,7 @@ else:
 #
 ### Vector-to-scalar Function
 #
-# Next, let's consider a vector to-scalar-function $f : \mathbb{R}^D \to \mathbb{R}$,
+# Next, let's consider a vector-to-scalar function $f : \mathbb{R}^D \to \mathbb{R}$,
 # $\mathbf{x} \mapsto f(\mathbf{x})$ (for the most general, please see the paper).
 # We can do the exact derivation as above to obtain the output jets
 # $$
@@ -204,7 +206,7 @@ f_jet = jet(f, (x,))
 
 # constant Taylor coefficients
 x0 = x
-x2 = zeros_like(x)
+x2 = x.new_zeros(()).expand(x.shape)
 
 d2_diag = zeros_like(x)
 
@@ -345,10 +347,7 @@ f_pytree_jet = jet(f_pytree, (mock_inputs,))
 inputs = {"x": rand(2), "y": rand(2)}
 d_inputs = {"x": ones_like(inputs["x"]), "y": zeros_like(inputs["y"])}
 
-jet_inputs = {
-    "x": (inputs["x"], d_inputs["x"]),
-    "y": (inputs["y"], d_inputs["y"]),
-}
+jet_inputs = {"x": (inputs["x"], d_inputs["x"]), "y": (inputs["y"], d_inputs["y"])}
 out = f_pytree_jet(jet_inputs)
 
 # %%
@@ -362,6 +361,22 @@ print(f"out['sub'][1] = {out['sub'][1]}  (= dx/dt - dy/dt = 1 - 0 = 1)")
 
 assert out["mul"][1].allclose(inputs["y"]), f"out['mul'][1] = {out['mul'][1]} != y"
 assert out["sub"][1].allclose(ones_like(inputs["x"])), "out['sub'][1] != 1"
+
+# %%
+#
+### Supported Operations
+#
+# Taylor mode works by overloading the ATen operators that PyTorch lowers a
+# function to. The set of operators we have a jet rule for lives in the registry
+# ``jet._rules.RULES`` (a dict keyed by ATen op overloads). Any function that
+# traces down to these operators is supported. The list below is generated
+# live from the registry, so it always reflects the current coverage:
+
+from jet._rules import RULES  # noqa: E402
+
+print("Supported ATen operators:")
+for op in sorted(str(key) for key in RULES):
+    print(f"  - {op}")
 
 # %%
 #

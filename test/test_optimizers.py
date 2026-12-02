@@ -13,7 +13,7 @@ from functools import partial
 from typing import Any, Callable
 
 from pytest import mark
-from torch import Tensor, manual_seed, rand, tanh, tensor, zeros_like
+from torch import Tensor, manual_seed, maximum, rand, tanh, tensor, zeros_like
 from torch.func import grad
 from torch.optim.adam import adam
 from torch.optim.adamw import adamw
@@ -42,11 +42,21 @@ SGD_CASES = {
     | dict(momentum=0.9, nesterov=True, weight_decay=0.1, maximize=True),
 }
 #: Plain Adam in the kernels' hyper-parameters; the cases override some of them.
-ADAM = dict(lr=0.01, beta1=0.9, beta2=0.999, eps=1e-8, weight_decay=0, maximize=False)
+ADAM = dict(
+    lr=0.01,
+    beta1=0.9,
+    beta2=0.999,
+    eps=1e-8,
+    weight_decay=0,
+    maximize=False,
+    amsgrad=False,
+)
 ADAM_CASES = {
     "plain": ADAM,
     "weight_decay": ADAM | dict(weight_decay=0.1),
     "maximize": ADAM | dict(maximize=True),
+    # With a small ``beta2``, old and new second moments both win the maximum.
+    "amsgrad": ADAM | dict(amsgrad=True, beta2=0.5),
 }
 
 
@@ -82,17 +92,18 @@ def _sgd_ref(params: list, grads: list, bufs: list, **hyper: Any) -> None:
         params[i] = p - lr * g
 
 
-def _adam_state(params: list[Tensor]) -> tuple[tuple, tuple]:
-    """Build Adam's state, both moments at zero; its constants are the step counts."""
-    m, v = ([zeros_like(p) for p in params] for _ in range(2))
-    return (m, v), ([], [tensor(0.0) for _ in params])  # ``[]``: no amsgrad maxima
+def _adam_state(params: list[Tensor], amsgrad: bool) -> tuple[tuple, tuple]:
+    """Build Adam's state, the moments at zero; its constants are the step counts."""
+    m, v, v_max = ([zeros_like(p) for p in params] for _ in range(3))
+    # Only amsgrad takes the maxima of the second moments.
+    return (m, v, v_max if amsgrad else []), ([tensor(0.0) for _ in params],)
 
 
 def _adam_ref(
-    params: list, grads: list, m: list, v: list, _: list, steps: list, **hyper: Any
+    params: list, grads: list, m: list, v: list, v_max: list, steps: list, **hyper: Any
 ) -> None:
     """The kernels' update written by hand: new tensors, put into the lists."""
-    lr, beta1, beta2, eps, weight_decay, maximize = (hyper[k] for k in ADAM)
+    lr, beta1, beta2, eps, weight_decay, maximize, amsgrad = (hyper[k] for k in ADAM)
     for i, (p, g) in enumerate(zip(params, grads)):
         steps[i] = steps[i] + 1
         t = steps[i].item()
@@ -103,7 +114,9 @@ def _adam_ref(
             g = g + weight_decay * p
         m[i] = beta1 * m[i] + (1 - beta1) * g
         v[i] = beta2 * v[i] + (1 - beta2) * g**2
-        denom = v[i].sqrt() / (1 - beta2**t) ** 0.5 + eps
+        if amsgrad:
+            v_max[i] = maximum(v_max[i], v[i])
+        denom = (v_max[i] if amsgrad else v[i]).sqrt() / (1 - beta2**t) ** 0.5 + eps
         params[i] = p - lr / (1 - beta1**t) * m[i] / denom
 
 
@@ -155,5 +168,6 @@ def test_adam(
 ):
     """The jet of an Adam kernel's training loop matches the hand-written loop's."""
     ref = partial(_adam_ref, decoupled_weight_decay=kernel is adamw, **hyper)
-    kernel = partial(kernel, foreach=False, amsgrad=False, **hyper)
-    _assert_jet_matches(kernel, ref, _adam_state, K, collapsed, device)
+    kernel = partial(kernel, foreach=False, **hyper)
+    init = partial(_adam_state, amsgrad=hyper["amsgrad"])
+    _assert_jet_matches(kernel, ref, init, K, collapsed, device)

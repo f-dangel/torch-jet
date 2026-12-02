@@ -32,6 +32,7 @@ from torch import (
     lt,
     manual_seed,
     matmul,
+    maximum,
     ne,
     ones_like,
     ops,
@@ -552,6 +553,7 @@ _BROADCAST_BINOPS = {
     # ``alpha`` scales the second operand
     "add_alpha": lambda x, y: x.add(y, alpha=0.5),
     "sub_alpha": lambda x, y: x.sub(y, alpha=0.5),
+    "maximum": maximum,
 }
 _BROADCAST_PAIRS = [
     ((1, 4), (3, 1)),  # same rank, mutual broadcast
@@ -669,6 +671,11 @@ def _where_case(
 _COMPARISONS = {"eq": eq, "ne": ne, "lt": lt, "le": le, "gt": gt, "ge": ge}
 
 
+def _int_args() -> tuple:
+    """Draw two operands that hold the numbers 0, 1 and 2."""
+    return tuple(randint(3, _WHERE_SHAPE).double() for _ in range(2))
+
+
 def _compare_case(name: str, scalar: bool) -> dict[str, Any]:
     """``where`` on the comparison of a jet with a jet, or with the number 1.
 
@@ -679,7 +686,7 @@ def _compare_case(name: str, scalar: bool) -> dict[str, Any]:
     return {
         "id": f"{name}_{'scalar' if scalar else 'tensor'}",
         "f": _stateless(lambda x, y: where(compare(x, 1 if scalar else y), x, y)),
-        "args_fn": lambda: tuple(randint(3, _WHERE_SHAPE).double() for _ in range(2)),
+        "args_fn": _int_args,
     }
 
 
@@ -884,6 +891,8 @@ PRIMITIVE_CASES = [
     *(_where_case(n) for n in ("masked_fill_scalar", "masked_fill_tensor")),
     _where_case("where_JJ", (1, 4)),
     *(_compare_case(n, s) for n, s in product(_COMPARISONS, (False, True))),
+    # Operands that hold the numbers 0, 1 and 2 typically tie at some entries.
+    {"id": "maximum_ties", "f": _stateless(maximum), "args_fn": _int_args},
     # ---- Matrix multiply / addmm -----------------------------------------
     # Exhaustive (bias, mat1, mat2) dispatch matrix: bias in {absent -> mm,
     # const, jet}; mat1, mat2 in {const, jet}. Covers every Taylor-expanded-

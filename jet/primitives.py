@@ -30,6 +30,7 @@ from torch import (
     exp,
     log,
     matmul,
+    maximum,
     ops,
     sigmoid,
     sin,
@@ -1115,6 +1116,35 @@ def jet_mul(self: Tensor | JetTuple, other: Tensor | JetTuple) -> JetTuple:
         The value and its Taylor coefficients.
     """
     return _apply_bilinear(mul, self, other)
+
+
+def jet_maximum(self: Tensor | JetTuple, other: Tensor | JetTuple) -> JetTuple:
+    """Taylor-mode arithmetic for ``aten.maximum(self, other)``.
+
+    Piecewise linear: every coefficient comes from the operand with the larger
+    primal. Where the primals are equal, it is the average of the two operands'
+    coefficients, like the tangent of ``torch.func.jvp``. A constant operand's
+    coefficients are zero.
+
+    Args:
+        self: The first operand; a jet or a constant ``Tensor``.
+        other: The second operand; a jet or a constant ``Tensor``.
+
+    Returns:
+        The value and its Taylor coefficients.
+    """
+    a, b = _primal(self), _primal(other)
+    primal = maximum(a, b)
+    # The weight of ``self``'s coefficients: 1 where it is larger, 0.5 at a tie.
+    weight = ((a > b) + 0.5 * (a == b)).to(primal.dtype)
+    scaled = [
+        _apply_linear(t, lambda c, w=w: w * c, primal=primal)
+        for t, w in ((self, weight), (other, 1 - weight))
+        if isinstance(t, JetTuple)
+    ]
+    if len(scaled) == 1:  # one operand is a constant: nothing to add
+        return scaled[0]
+    return _pointwise(*scaled, add, lambda c: c, primal=primal)
 
 
 def jet_addcmul(self: JetTuple, tensor1: JetTuple, tensor2: JetTuple) -> JetTuple:

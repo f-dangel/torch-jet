@@ -17,7 +17,7 @@ such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 """
 
 from pytest import mark, raises
-from torch import arange, matmul, ops, rand, sin, sub, zeros, zeros_like
+from torch import Tensor, arange, matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functional_call, functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import BatchNorm1d, Embedding, Linear
@@ -67,7 +67,7 @@ _BATCH_NORM, _EMBEDDING = BatchNorm1d(3, momentum=None), Embedding(5, 3, max_nor
 _INDICES = arange(2)
 
 
-def _counter_closed_over(stat, x):
+def _counter_closed_over(stat: Tensor, x: Tensor) -> tuple[Tensor, dict]:
     """Batch norm in training mode on explicit statistics and its own step counter."""
     stats = {"running_mean": stat.clone(), "running_var": stat.clone()}
     return functional_call(_BATCH_NORM, stats, (x,)), stats

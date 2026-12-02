@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
+- `common_subexpression_elimination` no longer merges independent random draws
+  (two `randn` calls, two dropouts) into one
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
 
 ### Internal
 

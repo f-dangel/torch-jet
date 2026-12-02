@@ -58,6 +58,6 @@ plugins:
           matplotlib_animations: true
     - search
 extra_css:
-    - stylesheets/extra.css # scroll wide formulas
+    - stylesheets/extra.css # wide formulas, signature links
 extra_javascript:
     - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js # LaTeX math

@@ -10,3 +10,9 @@
   overflow-y: hidden;
   padding: 1px;
 }
+
+/* Links in signatures look like the links in the parameter and return sections. */
+.md-typeset .doc-signature .autorefs {
+  color: var(--md-typeset-a-color);
+  border-bottom: none;
+}

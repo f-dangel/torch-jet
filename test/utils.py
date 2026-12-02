@@ -76,14 +76,14 @@ def _layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5) -> Te
 
 
 def _batch_norm(
-    input,
-    running_mean,
-    running_var,
-    weight=None,
-    bias=None,
-    training=False,
-    momentum=0.1,
-    eps=1e-5,
+    input: Tensor,
+    running_mean: Tensor | None,
+    running_var: Tensor | None,
+    weight: Tensor | None = None,
+    bias: Tensor | None = None,
+    training: bool = False,
+    momentum: float = 0.1,
+    eps: float = 1e-5,
 ) -> Tensor:
     """``batch_norm`` on batch statistics, from its definition (pytorch/pytorch#186256)."""
     if running_mean is not None or running_var is not None:

@@ -107,7 +107,7 @@ def test_norm_third_derivative(norm: Callable, device: str):
             (y,) = grad(y, t, create_graph=True)
         return y
 
-    with raises((AssertionError, RuntimeError)):
+    with raises((AssertionError, RuntimeError), match=r"not close|3rd\+ order"):
         assert_close(third_directional(norm), zeros((), **kw))
     substitute = DifferentiableSubstitutes.SUBSTITUTES[norm]
     assert_close(third_directional(substitute), zeros((), **kw))

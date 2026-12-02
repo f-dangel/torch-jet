@@ -458,10 +458,12 @@ _BN_GRID = (
     ),
     (("J",), (("C", "C"),), ({"shape": (4, 3, 5, 5), "eps": 1e-2},)),  # non-default eps
     (("J",), (("C", "C"), ("J", "J")), _BN_RANKS),  # 3d / 5d / 2d
-    # Training mode. With weight and bias only at 2d: on CUDA, such an input of
-    # rank 3 or higher goes to cuDNN, whose rule is eval-only.
+    # Training mode. On CUDA, an input of rank 3 or higher with weight and bias
+    # goes to cuDNN, whose rule is eval-only: both at 2d, the weight alone (and a
+    # non-default eps) at 4d.
     (("J",), (("N", "N"),), ({"shape": (4, 3, 5, 5), "training": True},)),
     (("J", "C"), (("J", "J"), ("C", "C")), ({"shape": (4, 3), "training": True},)),
+    (("J",), (("J", "N"),), ({"shape": (4, 3, 5, 5), "training": True, "eps": 1e-2},)),
 )
 # ``nn.LayerNorm`` has weight and bias, weight only (``bias=False``), or
 # neither. Normalizing over two dims (ConvNeXt) also runs with jet weight/bias.
@@ -1379,15 +1381,13 @@ def test_batch_norm_training_raises(collapsed: bool, device: str):
 def test_batch_norm_eval_without_running_stats_raises(collapsed: bool, device: str):
     """Eval-mode batch norm without running statistics must raise clearly.
 
-    With ``running_mean``/``running_var`` set to ``None``, ATen falls back to
-    batch statistics even in eval mode -- the non-affine path the rule does not
-    implement. It must raise a clear error rather than a cryptic ``TypeError``
-    from ``None + eps``.
+    PyTorch refuses it too. The rule, called directly, must raise a clear error
+    rather than a cryptic ``TypeError`` from ``None + eps``.
     """
     kw = device_kw(device)
     tup = partial(JetTuple, collapsed=collapsed)
     x = tup((rand(4, 3, 5, 5, **kw), rand(4, 3, 5, 5, **kw)))
-    with raises(NotImplementedError, match="running statistics"):
+    with raises(NotImplementedError, match="requires running statistics"):
         native_batch_norm(x, None, None, None, None, False, 0.1, 1e-5)
 
 

@@ -507,9 +507,7 @@ def native_batch_norm(
         )
     if not training and (running_mean is None or running_var is None):
         raise NotImplementedError(
-            "Taylor-mode native_batch_norm requires running statistics in eval "
-            "mode; missing running_mean/running_var falls back to batch "
-            "statistics, which is not yet implemented."
+            "Taylor-mode native_batch_norm requires running statistics in eval mode."
         )
 
     sub = _rule(ops.aten.sub.Tensor)

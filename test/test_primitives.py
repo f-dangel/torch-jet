@@ -1401,6 +1401,24 @@ def test_batch_norm_running_statistics_keywords(K: int, collapsed: bool, device:
     assert_jet_matches_oracle(config, K, collapsed, device)
 
 
+def test_batch_norm_closed_over_buffers_raises():
+    """Training-mode batch norm on buffers that are not traced must raise clearly."""
+    with raises(NotImplementedError, match="pass the buffers as an argument"):
+        jet(BatchNorm1d(3), (rand(4, 3),))
+
+
+def test_batch_norm_momentum_none_raises():
+    """Training-mode batch norm with a cumulative average must raise clearly."""
+    module = BatchNorm1d(3, momentum=None)
+
+    def f(state, x):
+        state = tree_map(clone, state)
+        return functional_call(module, state, (x,)), state
+
+    with raises(NotImplementedError, match="momentum=None"):
+        jet(f, (module.state_dict(), rand(4, 3)))
+
+
 def test_batch_norm_training_raises(collapsed: bool, device: str):
     """A fused op in training mode with running statistics must raise clearly.
 

@@ -1818,6 +1818,19 @@ def _pair_linear(
     return rule
 
 
+def jet_local_scalar_dense(self: JetTuple) -> bool | int | float:
+    """Taylor-mode arithmetic for ``aten._local_scalar_dense(self)``, i.e. ``self.item()``.
+
+    Args:
+        self: A tensor with one element and its Taylor coefficients.
+
+    Returns:
+        The primal's Python number. It is no tensor any more, so it carries no
+        Taylor coefficients, like the number ``item()`` returns in ``torch.func.jvp``.
+    """
+    return self[0].item()
+
+
 def _defcompare(prim: Callable) -> Callable[..., Tensor]:
     """Build the rule of a comparison: the comparison of the primals.
 

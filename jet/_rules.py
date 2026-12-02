@@ -74,6 +74,7 @@ RULES: dict[Callable, Rule] = {
     ops.aten.embedding.default: primitives.jet_embedding,
     ops.aten.index_put.default: primitives.jet_index_put,
     ops.aten.copy.default: primitives.jet_copy,
+    ops.aten._local_scalar_dense.default: primitives.jet_local_scalar_dense,
     ops.aten.as_strided.default: primitives.jet_as_strided,
     ops.aten.as_strided_scatter.default: primitives.jet_as_strided_scatter,
     # Current torch lowers all scalar division (``x / 2.0``) to this overload;

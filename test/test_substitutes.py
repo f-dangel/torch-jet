@@ -7,11 +7,12 @@ PyTorch has caught up: drop the entry and the test.
 
 from typing import Callable
 
-from pytest import raises
+from pytest import mark, raises
 from torch import Tensor, float32, manual_seed, rand, randn, tensor, zeros, zeros_like
 from torch.autograd import grad
 from torch.nn import MultiheadAttention
 from torch.nn.functional import (
+    batch_norm,
     embedding,
     hardsigmoid,
     layer_norm,
@@ -79,29 +80,36 @@ def test_hardsigmoid_double_backward(device: str):
     _second_derivative(DifferentiableSubstitutes.SUBSTITUTES[hardsigmoid], x)
 
 
-def test_layer_norm_third_derivative(device: str):
-    """``layer_norm``'s third derivative is wrong on every device; its substitute's is not.
+#: Input shape and further arguments of each normalization (``batch_norm``: no
+#: running statistics, no weight and bias, training mode).
+_NORMS = {layer_norm: ((2, 8), (8,)), batch_norm: ((8, 3), *[None] * 4, True)}
 
-    pytorch/pytorch#175754. The pending upstream fix raises on the third
-    derivative instead of returning a wrong value; either way this cell flags it.
 
-    Without affine parameters, ``layer_norm(x).sum()`` is identically zero, so
+@mark.parametrize("norm", _NORMS, ids=lambda norm: norm.__name__)
+def test_norm_third_derivative(norm: Callable, device: str):
+    """A normalization's third derivative is wrong on every device; its substitute's is not.
+
+    pytorch/pytorch#175754 and pytorch/pytorch#186256. An upstream fix raises on
+    the third derivative instead of returning a wrong value.
+
+    Without affine parameters, ``norm(x).sum()`` is identically zero, so
     its third directional derivative must vanish.
     """
     manual_seed(0)
     kw = device_kw(device)
-    x, v = randn(2, 8, **kw), randn(2, 8, **kw)
+    shape, *args = _NORMS[norm]
+    x, v = randn(*shape, **kw), randn(*shape, **kw)
 
     def third_directional(f: Callable) -> Tensor:
         t = zeros((), requires_grad=True, **kw)
-        y = f(x + t * v, (8,)).sum()
+        y = f(x + t * v, *args).sum()
         for _ in range(3):
             (y,) = grad(y, t, create_graph=True)
         return y
 
-    with raises(AssertionError):
-        assert_close(third_directional(layer_norm), zeros((), **kw))
-    substitute = DifferentiableSubstitutes.SUBSTITUTES[layer_norm]
+    with raises((AssertionError, RuntimeError), match=r"not close|3rd\+ order"):
+        assert_close(third_directional(norm), zeros((), **kw))
+    substitute = DifferentiableSubstitutes.SUBSTITUTES[norm]
     assert_close(third_directional(substitute), zeros((), **kw))
 
 

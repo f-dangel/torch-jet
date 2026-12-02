@@ -26,6 +26,7 @@ from torch.cuda import max_memory_allocated, memory_allocated, reset_peak_memory
 from torch.func import vjp
 from torch.nn import Linear, Sequential, Tanh, functional
 from torch.nn.functional import (
+    batch_norm,
     embedding,
     hardsigmoid,
     layer_norm,
@@ -72,6 +73,27 @@ def _layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5) -> Te
     out = centered * (centered.square().mean(dims, keepdim=True) + eps).rsqrt()
     out = out if weight is None else out * weight
     return out if bias is None else out + bias
+
+
+def _batch_norm(
+    input,
+    running_mean,
+    running_var,
+    weight=None,
+    bias=None,
+    training=False,
+    momentum=0.1,
+    eps=1e-5,
+) -> Tensor:
+    """``batch_norm`` on batch statistics, from its definition (pytorch/pytorch#186256)."""
+    if running_mean is not None or running_var is not None:
+        stats = (running_mean, running_var)
+        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
+    # Layer norm over all but the channel dim, which is swapped to the front.
+    x = input.transpose(0, 1)
+    shape = (-1, *(1,) * (x.ndim - 1))
+    weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
+    return _layer_norm(x, x.shape[1:], weight, bias, eps).transpose(0, 1)
 
 
 def _sdpa(
@@ -153,6 +175,8 @@ class DifferentiableSubstitutes(TorchFunctionMode):
         # ``native_layer_norm``'s third derivative is wrong on every device
         # (pytorch/pytorch#175754; the pending fix raises instead).
         layer_norm: _layer_norm,
+        # So is ``batch_norm``'s in training mode (pytorch/pytorch#186256).
+        batch_norm: _batch_norm,
         # Autograd cannot differentiate ``embedding`` twice w.r.t. ``weight``.
         embedding: _embedding,
         # The fused CPU/CUDA ``scaled_dot_product_attention`` kernels have no

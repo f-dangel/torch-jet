@@ -1216,17 +1216,17 @@ def jet_div(
 
 
 def jet_mm(self: Tensor | JetTuple, mat2: Tensor | JetTuple) -> JetTuple:
-    """Taylor-mode arithmetic for ``aten.mm`` / ``aten.bmm`` (``self @ mat2``).
+    """Taylor-mode arithmetic for ``aten.{mm,bmm,mv,dot}`` (``self @ mat2``).
 
     Mode-agnostic. Uses ``matmul`` rather than ``mm`` as the bilinear op: it
     agrees with ``mm`` on the 2-D coefficients standard mode passes (and with
-    ``bmm`` on 3-D ones, since ``matmul`` broadcasts over batch dims), and is
-    the form collapsed mode needs (:func:`_leibniz` vmaps it over the direction
-    dim ``R``).
+    ``bmm`` on 3-D ones, since ``matmul`` broadcasts over batch dims, and with
+    ``mv`` / ``dot`` on 1-D ones), and is the form collapsed mode needs
+    (:func:`_leibniz` vmaps it over the direction dim ``R``).
 
     Args:
-        self: The first matrix and its Taylor coefficients.
-        mat2: The second matrix and its Taylor coefficients.
+        self: The first matrix or vector and its Taylor coefficients.
+        mat2: The second matrix or vector and its Taylor coefficients.
 
     Returns:
         The value and its Taylor coefficients.

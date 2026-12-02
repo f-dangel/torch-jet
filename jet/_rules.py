@@ -58,6 +58,9 @@ RULES: dict[Callable, Rule] = {
     ops.aten.mm.default: primitives.jet_mm,
     # Batched matmul: the same bilinear rule (``matmul`` handles the batch dims).
     ops.aten.bmm.default: primitives.jet_mm,
+    # Matrix-vector and vector-vector products: ``matmul`` takes 1-D operands too.
+    ops.aten.mv.default: primitives.jet_mm,
+    ops.aten.dot.default: primitives.jet_mm,
     ops.aten.cat.default: primitives.jet_cat,
     ops.aten.where.self: primitives.jet_where,
     ops.aten.masked_fill.Scalar: primitives.jet_masked_fill,

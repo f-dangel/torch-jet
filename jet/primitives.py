@@ -1142,7 +1142,7 @@ def jet_maximum(self: Tensor | JetTuple, other: Tensor | JetTuple) -> JetTuple:
         for t, w in ((self, weight), (other, 1 - weight))
         if isinstance(t, JetTuple)
     ]
-    if len(scaled) == 1:
+    if len(scaled) == 1:  # one operand is a constant: nothing to add
         return scaled[0]
     return _pointwise(*scaled, add, lambda c: c, primal=primal)
 

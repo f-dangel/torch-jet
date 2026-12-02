@@ -186,7 +186,6 @@ for _prim in (
 for _prim, _per_tensor in (
     (ops.aten._foreach_add.List, ops.aten.add.Tensor),
     (ops.aten._foreach_add.Scalar, ops.aten.add.Tensor),
-    (ops.aten._foreach_add.Tensor, ops.aten.add.Tensor),
     (ops.aten._foreach_addcdiv.ScalarList, ops.aten.addcdiv.default),
     (ops.aten._foreach_addcmul.Scalar, ops.aten.addcmul.default),
     (ops.aten._foreach_div.ScalarList, ops.aten.div.Tensor),

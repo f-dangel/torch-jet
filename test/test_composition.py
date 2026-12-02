@@ -144,13 +144,6 @@ COMPOSITION_CASES = [
     ),
     # A foreach op whose second list entry holds only constants (the native op).
     _ternary_case("foreach_add", lambda a, b, c: _foreach_add([a, b], [c, c]), "JCC"),
-    # A 0-dim tensor added to every list entry, as Adam does with its step counts.
-    # Without ``alpha`` it would trace to ``item()`` and ``_foreach_add.Scalar``.
-    _ternary_case(
-        "foreach_add_tensor",
-        lambda a, b, c: _foreach_add([a, b], c.sum(), alpha=1.0),
-        "JJC",
-    ),
     {"id": "mlp", "f": mlp, "args_fn": lambda: (rand(5),)},
     {"id": "mlp_batched", "f": mlp, "args_fn": lambda: (rand(10, 5),)},
     {

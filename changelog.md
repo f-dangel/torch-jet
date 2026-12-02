@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- A test takes a jet through one SGD step on a model with batch norm and its
+  validation loss in eval mode, with the buffers passed in and out
+  ([PR](https://github.com/f-dangel/torch-jet/pull/371)).
 - The test oracle substitutes `batch_norm` without running statistics by its
   definition, since the fused op has no valid third derivative in training mode
   ([PR](https://github.com/f-dangel/torch-jet/pull/360)).

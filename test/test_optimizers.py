@@ -9,12 +9,15 @@ gradient, a constant. The optimizer classes (``torch.optim.SGD``, ...) are not
 supported.
 """
 
+from copy import deepcopy
 from functools import partial
 from typing import Any, Callable
 
 from pytest import mark
 from torch import Tensor, manual_seed, maximum, rand, tanh, tensor, zeros_like
-from torch.func import grad
+from torch.func import functional_call, grad
+from torch.nn import BatchNorm1d, Linear, Sequential, Tanh
+from torch.nn.functional import mse_loss
 from torch.optim.adam import adam
 from torch.optim.adamw import adamw
 from torch.optim.sgd import sgd
@@ -24,7 +27,13 @@ from torch.utils._pytree import tree_map
 from jet import freeze, jet
 from jet._jet import _rev_jet
 from test.test_torchvision import ORDER_IDS, ORDERS
-from test.utils import device_kw, make_jet_args, rev_collapsed_jet, tolerances_for
+from test.utils import (
+    assert_jet_matches_oracle,
+    device_kw,
+    make_jet_args,
+    rev_collapsed_jet,
+    tolerances_for,
+)
 
 #: Shapes of the MLP's parameters ``[W1, b1, W2]`` and of one batch ``(x, y)``.
 PARAM_SHAPES, BATCH_SHAPES = [(2, 3), (2,), (1, 2)], [(4, 3), (4, 1)]
@@ -240,3 +249,35 @@ def test_stepwise(
     expected = jet(train, (params,), collapsed=collapsed)(*jet_args)
     assert_close((args[0], *args[1]), expected, **tolerances_for(device))
     assert_close(args[2], tree_map(lambda c: c + len(batches), constants))
+
+
+@mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
+def test_step_with_batch_norm(K: int, collapsed: bool, device: str):
+    """One SGD step on a model with batch norm, then its validation loss in eval mode.
+
+    The buffers are passed in, cloned, and returned. The new running statistics
+    depend on the parameters and the batch, and the validation loss on them.
+    """
+    model = Sequential(Linear(3, 2), BatchNorm1d(2), Tanh(), Linear(2, 1))
+    validate = deepcopy(model).eval()
+
+    def loss(module: Sequential, params: dict, buffers: dict, x: Tensor, y: Tensor):
+        """Mean squared error and the buffers after the forward pass."""
+        buffers = tree_map(Tensor.clone, buffers)
+        return mse_loss(functional_call(module, (params, buffers), (x,)), y), buffers
+
+    def step(params: dict, buffers: dict, batch: tuple, validation: tuple):
+        train_loss = partial(loss, model)
+        grads, buffers = grad(train_loss, has_aux=True)(params, buffers, *batch)
+        params = {name: p - SGD["lr"] * grads[name] for name, p in params.items()}
+        return loss(validate, params, buffers, *validation)[0], params, buffers
+
+    def args():
+        params, buffers = (
+            {name: rand(t.shape) for name, t in named}
+            for named in (model.named_parameters(), model.named_buffers())
+        )
+        return params, buffers, (rand(4, 3), rand(4, 1)), (rand(5, 3), rand(5, 1))
+
+    config = {"f": lambda _: step, "args_fn": args}
+    assert_jet_matches_oracle(config, K, collapsed, device)

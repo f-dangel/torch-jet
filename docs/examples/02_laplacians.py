@@ -1,4 +1,4 @@
-"""# Computing Laplacians.
+"""# Computing Laplacians
 
 This example demonstrates how to use Taylor mode to compute the Laplacian, a popular
 differential operator that shows up in various applications. Our goal is to go from

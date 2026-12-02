@@ -251,7 +251,7 @@ class _CustomDrawer(FxGraphDrawer):
 
 def visualize_graph(
     mod: GraphModule, savefile: str, name: str = "", use_custom: bool = False
-):
+) -> None:
     """Visualize the compute graph of a module.
 
     Requires the optional ``viz`` dependency (``pydot``); install it with

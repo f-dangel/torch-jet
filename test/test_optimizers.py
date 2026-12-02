@@ -19,6 +19,7 @@ from torch.optim.adam import adam
 from torch.optim.adamw import adamw
 from torch.optim.sgd import sgd
 from torch.testing import assert_close
+from torch.utils._pytree import tree_map
 
 from jet import jet
 from jet._jet import _rev_jet
@@ -133,13 +134,20 @@ def _train(params: list[Tensor], batches: list, step: Callable, init: Callable):
 
 
 def _adam_step(
-    params: list, m: list, v: list, t: Tensor, x: Tensor, y: Tensor, kernel: Callable
+    params: list, m: list, v: list, steps: list, x: Tensor, y: Tensor, kernel: Callable
 ):
-    """One step of ``kernel`` after ``t`` steps: the new parameters and moments."""
-    params, m, v = ([s.clone() for s in group] for group in (params, m, v))
-    kernel(params, grad(_loss)(params, x, y), m, v, [], [t.clone() for _ in params])
-    # No step count in the output: fed back it is a jet, whose ``item()`` has no rule.
-    return params, m, v
+    """One step of ``kernel``: the new parameters, moments and step counts."""
+    params, m, v, steps = (
+        [s.clone() for s in group] for group in (params, m, v, steps)
+    )
+    kernel(params, grad(_loss)(params, x, y), m, v, [], steps)
+    return params, m, v, steps
+
+
+def _constant(t: Tensor, K: int, collapsed: bool) -> tuple[Tensor, ...]:
+    """Turn ``t`` into a jet whose Taylor coefficients are zero."""
+    (jet_t,) = make_jet_args((t,), K, collapsed)
+    return (t, *map(zeros_like, jet_t[1:]))
 
 
 def _assert_jet_matches(
@@ -193,14 +201,15 @@ def test_adam_stepwise(foreach: bool, K: int, collapsed: bool, device: str):
     """A step traced once and called on its own outputs matches the whole loop."""
     (params, batches), kernel = _setup(device), partial(adam, foreach=foreach, **ADAM)
     init = partial(_adam_state, amsgrad=False)
-    (m, v, _), _ = init(params)
-    # The initial moments, the number of steps done and the batch are constants.
-    mock = (params, m, v, tensor(0.0), *batches[0])
+    (m, v, _), (steps,) = init(params)
+    mock = (params, m, v, steps, *batches[0])
     jet_step = jet(partial(_adam_step, kernel=kernel), mock, collapsed=collapsed)
     jet_args = make_jet_args((params,), K, collapsed)
-    actual = (*jet_args, m, v)
-    for t, (x, y) in enumerate(batches):
-        actual = jet_step(*actual, tensor(float(t)), x, y)
+    # Only the parameters have Taylor coefficients: the rest starts as constants.
+    constant = partial(_constant, K=K, collapsed=collapsed)
+    state = (*jet_args, *tree_map(constant, (m, v, steps)))
+    for batch in batches:
+        state = jet_step(*state, *tree_map(constant, batch))
     train = partial(_train, batches=batches, step=kernel, init=init)
     *expected, _ = jet(train, (params,), collapsed=collapsed)(*jet_args)
-    assert_close(list(actual), expected, **tolerances_for(device))
+    assert_close(list(state[:3]), expected, **tolerances_for(device))

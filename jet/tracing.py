@@ -75,7 +75,7 @@ def capture_graph(
     f: Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]],
     mock_args: tuple[PyTree[Tensor], ...],
 ) -> tuple[GraphModule, TreeSpec]:
-    """Capture the compute graph of ``f`` as a ``GraphModule``.
+    """Capture the compute graph of ``f`` as a [`GraphModule`][torch.fx.GraphModule].
 
     The returned [`GraphModule`][torch.fx.GraphModule]'s ``forward`` takes the flat
     tensor leaves of ``mock_args`` as positional arguments —
@@ -91,29 +91,31 @@ def capture_graph(
     ```
 
     Output structure is passed through unchanged — whatever ``f`` returns
-    (single tensor, tuple, dict, arbitrary pytree), ``make_fx``'s pytree
-    codegen reconstructs on each call.
+    (single tensor, tuple, dict, arbitrary pytree),
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx]'s pytree codegen
+    reconstructs on each call.
 
     Two small passes clean up the traced graph: in-place ops are replaced by
     their out-of-place equivalents, and ``aten.view`` by ``aten.reshape``.
-    ``make_fx`` bakes the trace-time strides into every ``view``; a compiler
-    (e.g. inductor) may lay out an upstream tensor differently and then refuse
-    the ``view``, whereas ``reshape`` views where it can and copies otherwise.
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx] bakes the trace-time
+    strides into every ``view``; a compiler (e.g. inductor) may lay out an
+    upstream tensor differently and then refuse the ``view``, whereas
+    ``reshape`` views where it can and copies otherwise.
 
     Args:
         f: Callable to trace (plain function, [`nn.Module`][torch.nn.Module],
-            ``GraphModule``, etc.). May accept pytrees of tensors as positional
-            args.
+            [`GraphModule`][torch.fx.GraphModule], etc.). May accept pytrees of
+            tensors as positional args.
         mock_args: Mock inputs (pytrees of tensors) matching ``f``'s positional
             args, provided as a tuple. Only shapes and dtypes matter, so the
             same tensor may be passed for several arguments.
 
     Returns:
-        A pair ``(mod, in_spec)`` where ``mod`` is a ``GraphModule`` whose
-        forward takes the flat tensor leaves of ``mock_args``, and
-        ``in_spec`` is the ``TreeSpec`` of ``mock_args``. Use
-        ``in_spec.flatten_up_to(args)`` to obtain the flat leaves in the
-        order ``mod`` expects.
+        A pair ``(mod, in_spec)`` where ``mod`` is a
+        [`GraphModule`][torch.fx.GraphModule] whose forward takes the flat
+        tensor leaves of ``mock_args``, and ``in_spec`` is the ``TreeSpec`` of
+        ``mock_args``. Use ``in_spec.flatten_up_to(args)`` to obtain the flat
+        leaves in the order ``mod`` expects.
 
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
@@ -157,7 +159,7 @@ def freeze(
     trace that interpreter, so [`torch.compile`][torch.compile] does not work on it.
     This helper captures the graph of the jet computation for one fixed set of
     arguments and wraps it in a callable that takes the same pytree, which
-    ``torch.compile`` handles.
+    [`torch.compile`][torch.compile] handles.
 
     Everything is fixed at trace time: the pytree structure of ``args`` (for
     jet arguments: the order ``K``, the direction count ``R``, and collapsed

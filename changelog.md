@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a rule for `aten.maximum.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/348),
   [PR](https://github.com/f-dangel/torch-jet/pull/357)).
+- Add rules for the `_foreach_*` ops that PyTorch's functional SGD, Adam and
+  AdamW kernels use with `foreach=True`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/350)).
 
 ### Fixed/Removed
 

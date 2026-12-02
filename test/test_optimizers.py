@@ -58,6 +58,8 @@ ADAM_CASES = {
     # With a small ``beta2``, old and new second moments both win the maximum.
     "amsgrad": ADAM | dict(amsgrad=True, beta2=0.5),
 }
+#: Run a test on the kernel's single-tensor and its multi-tensor (foreach) path.
+FOREACH = mark.parametrize("foreach", [False, True], ids=["single", "foreach"])
 
 
 def _setup(device: str) -> tuple[list[Tensor], list[list[Tensor]]]:
@@ -148,26 +150,28 @@ def _assert_jet_matches(
     assert_close(actual, expected, **tolerances_for(device))
 
 
+@FOREACH
 @mark.parametrize("zero_bufs", [True, False], ids=["zero_bufs", "none_bufs"])
 @mark.parametrize("hyper", SGD_CASES.values(), ids=SGD_CASES)
 @mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
 def test_sgd(
-    zero_bufs: bool, hyper: dict[str, Any], K: int, collapsed: bool, device: str
+    foreach: bool, zero_bufs: bool, hyper: dict, K: int, collapsed: bool, device: str
 ):
     """The jet of the SGD kernel's training loop matches the hand-written loop's."""
-    kernel, ref = partial(sgd, foreach=False, **hyper), partial(_sgd_ref, **hyper)
+    kernel, ref = partial(sgd, foreach=foreach, **hyper), partial(_sgd_ref, **hyper)
     init = partial(_sgd_state, zero_bufs=zero_bufs)
     _assert_jet_matches(kernel, ref, init, K, collapsed, device)
 
 
+@FOREACH
 @mark.parametrize("kernel", [adam, adamw], ids=["adam", "adamw"])
 @mark.parametrize("hyper", ADAM_CASES.values(), ids=ADAM_CASES)
 @mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
 def test_adam(
-    kernel: Callable, hyper: dict[str, Any], K: int, collapsed: bool, device: str
+    foreach: bool, kernel: Callable, hyper: dict, K: int, collapsed: bool, device: str
 ):
     """The jet of an Adam kernel's training loop matches the hand-written loop's."""
     ref = partial(_adam_ref, decoupled_weight_decay=kernel is adamw, **hyper)
-    kernel = partial(kernel, foreach=False, **hyper)
+    kernel = partial(kernel, foreach=foreach, **hyper)
     init = partial(_adam_state, amsgrad=hyper["amsgrad"])
     _assert_jet_matches(kernel, ref, init, K, collapsed, device)

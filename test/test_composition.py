@@ -8,14 +8,19 @@ from functools import partial
 from itertools import product
 from typing import Any, Callable
 
-from pytest import mark
+from pytest import mark, raises
 from torch import (
     Tensor,
+    _foreach_add,
+    _foreach_addcdiv,
+    _foreach_addcmul,
+    _foreach_exp,
     addcdiv,
     addcmul,
     cos,
     lerp,
     manual_seed,
+    ops,
     rand,
     randn,
     sin,
@@ -33,11 +38,14 @@ from torch.nn import (
 )
 from torch.nn.functional import cross_entropy
 
+from jet import jet
+from jet._rules import RULES
 from test.utils import (
     _stateless,
     assert_jet_matches_oracle,
     class_index_loss,
     device_kw,
+    make_jet_args,
     mlp,
     pick_operands,
     rand_jet_args,
@@ -136,6 +144,21 @@ COMPOSITION_CASES = [
         for codes in product("JC", repeat=3)
         if "J" in codes
     ),
+    # A foreach op whose second list entry holds only constants (the native op).
+    _ternary_case("foreach_add", lambda a, b, c: _foreach_add([a, b], [c, c]), "JCC"),
+    # The same for the two foreach ops that take the scale by position.
+    _ternary_case(
+        "foreach_addcmul",
+        lambda a, b, c: _foreach_addcmul([a, b], [a, b], [a, c], LERP_WEIGHT),
+        "JCC",
+    ),
+    _ternary_case(
+        "foreach_addcdiv",
+        lambda a, b, c: _foreach_addcdiv(
+            [a, b], [a, b], [a + ADDCDIV_SHIFT, c + ADDCDIV_SHIFT], [LERP_WEIGHT] * 2
+        ),
+        "JCC",
+    ),
     {"id": "mlp", "f": mlp, "args_fn": lambda: (rand(5),)},
     {"id": "mlp_batched", "f": mlp, "args_fn": lambda: (rand(10, 5),)},
     {
@@ -223,3 +246,12 @@ COMPOSITION_CASES = [
 def test_composition(config: dict[str, Any], K: int, collapsed: bool, device: str):
     """``jet(composition)`` matches its mode-specific oracle."""
     assert_jet_matches_oracle(config, K, collapsed, device)
+
+
+def test_foreach_raises():
+    """A foreach op without a rule raises, and so do lists of unequal length."""
+    x = rand(3)
+    with raises(NotImplementedError, match="No jet rule for aten._foreach_exp"):
+        jet(lambda x: _foreach_exp([x]), (x,))(*make_jet_args((x,), K=1))
+    with raises(ValueError, match="lists of one length"):
+        RULES[ops.aten._foreach_add.List]([x, x], [x])

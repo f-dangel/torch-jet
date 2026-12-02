@@ -12,6 +12,8 @@ from pytest import mark, raises
 from torch import (
     Tensor,
     _foreach_add,
+    _foreach_addcdiv,
+    _foreach_addcmul,
     _foreach_exp,
     addcdiv,
     addcmul,
@@ -144,6 +146,19 @@ COMPOSITION_CASES = [
     ),
     # A foreach op whose second list entry holds only constants (the native op).
     _ternary_case("foreach_add", lambda a, b, c: _foreach_add([a, b], [c, c]), "JCC"),
+    # The same for the two foreach ops that take the scale by position.
+    _ternary_case(
+        "foreach_addcmul",
+        lambda a, b, c: _foreach_addcmul([a, b], [a, b], [a, c], LERP_WEIGHT),
+        "JCC",
+    ),
+    _ternary_case(
+        "foreach_addcdiv",
+        lambda a, b, c: _foreach_addcdiv(
+            [a, b], [a, b], [a + ADDCDIV_SHIFT, c + ADDCDIV_SHIFT], [LERP_WEIGHT] * 2
+        ),
+        "JCC",
+    ),
     {"id": "mlp", "f": mlp, "args_fn": lambda: (rand(5),)},
     {"id": "mlp_batched", "f": mlp, "args_fn": lambda: (rand(10, 5),)},
     {

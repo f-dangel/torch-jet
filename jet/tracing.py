@@ -75,10 +75,11 @@ def capture_graph(
     f: Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]],
     mock_args: tuple[PyTree[Tensor], ...],
 ) -> tuple[GraphModule, TreeSpec]:
-    """Capture the compute graph of ``f`` as a ``GraphModule``.
+    """Capture the compute graph of ``f`` as a [`GraphModule`][torch.fx.GraphModule].
 
-    The returned ``GraphModule``'s ``forward`` takes the flat tensor leaves
-    of ``mock_args`` as positional arguments -- ``make_fx`` cannot trace
+    The returned [`GraphModule`][torch.fx.GraphModule]'s ``forward`` takes the flat
+    tensor leaves of ``mock_args`` as positional arguments —
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx] cannot trace
     through pytree containers, so ``mock_args`` is flattened and ``f`` is
     traced over those flat leaves. To call the captured graph with ``f``'s
     original pytree shape, use the second return value, ``in_spec``, to
@@ -89,29 +90,32 @@ def capture_graph(
     out = mod(*in_spec.flatten_up_to(args))
     ```
 
-    Output structure is passed through unchanged -- whatever ``f`` returns
-    (single tensor, tuple, dict, arbitrary pytree), ``make_fx``'s pytree
-    codegen reconstructs on each call.
+    Output structure is passed through unchanged — whatever ``f`` returns
+    (single tensor, tuple, dict, arbitrary pytree),
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx]'s pytree codegen
+    reconstructs on each call.
 
     Two small passes clean up the traced graph: in-place ops are replaced by
     their out-of-place equivalents, and ``aten.view`` by ``aten.reshape``.
-    ``make_fx`` bakes the trace-time strides into every ``view``; a compiler
-    (e.g. inductor) may lay out an upstream tensor differently and then refuse
-    the ``view``, whereas ``reshape`` views where it can and copies otherwise.
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx] bakes the trace-time
+    strides into every ``view``; a compiler (e.g. inductor) may lay out an
+    upstream tensor differently and then refuse the ``view``, whereas
+    ``reshape`` views where it can and copies otherwise.
 
     Args:
-        f: Callable to trace (plain function, ``nn.Module``, ``GraphModule``,
-            etc.). May accept pytrees of tensors as positional args.
+        f: Callable to trace (plain function, [`nn.Module`][torch.nn.Module],
+            [`GraphModule`][torch.fx.GraphModule], etc.). May accept pytrees of
+            tensors as positional args.
         mock_args: Mock inputs (pytrees of tensors) matching ``f``'s positional
             args, provided as a tuple. Only shapes and dtypes matter, so the
             same tensor may be passed for several arguments.
 
     Returns:
-        A pair ``(mod, in_spec)`` where ``mod`` is a ``GraphModule`` whose
-        forward takes the flat tensor leaves of ``mock_args``, and
-        ``in_spec`` is the ``TreeSpec`` of ``mock_args``. Use
-        ``in_spec.flatten_up_to(args)`` to obtain the flat leaves in the
-        order ``mod`` expects.
+        A pair ``(mod, in_spec)`` where ``mod`` is a
+        [`GraphModule`][torch.fx.GraphModule] whose forward takes the flat
+        tensor leaves of ``mock_args``, and ``in_spec`` is the ``TreeSpec`` of
+        ``mock_args``. Use ``in_spec.flatten_up_to(args)`` to obtain the flat
+        leaves in the order ``mod`` expects.
 
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
@@ -149,18 +153,18 @@ def freeze(
 ) -> Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]]:
     """Trace ``f`` once on ``args`` and return a callable on the same pytree.
 
-    The callable returned by :func:`jet.jet` interprets the captured graph of
+    The callable returned by [`jet.jet`][jet.jet] interprets the captured graph of
     ``f`` node by node at call time, so the Taylor order, the number of
     directions, and the leaf shapes may change between calls. Dynamo cannot
-    trace that interpreter, so ``torch.compile`` does not work on it. This
-    helper captures the graph of the jet computation for one fixed set of
+    trace that interpreter, so [`torch.compile`][torch.compile] does not work on it.
+    This helper captures the graph of the jet computation for one fixed set of
     arguments and wraps it in a callable that takes the same pytree, which
-    ``torch.compile`` handles.
+    [`torch.compile`][torch.compile] handles.
 
     Everything is fixed at trace time: the pytree structure of ``args`` (for
     jet arguments: the order ``K``, the direction count ``R``, and collapsed
     or not), and every leaf's shape, dtype, and device. A ``None`` leaf (a
-    jet's symbolic-zero coefficient, see :func:`jet.jet`) must be ``None`` at
+    jet's symbolic-zero coefficient, see [`jet.jet`][jet.jet]) must be ``None`` at
     call time too. Calling the frozen function with different arguments
     raises. The plain jet callable stays flexible.
 

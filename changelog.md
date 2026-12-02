@@ -10,24 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added/New
 
 - The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
-  `x + a * y`): the second operand is scaled by the `mul` rule
+  `x + a * y`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
-- Add a rule for `aten.sqrt.default`, from the power rule's derivative table
+- Rule for `detach`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/354)).
+- Add a rule for `aten.sqrt.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/344)).
-- Add a rule for `lerp` (`aten.lerp.Scalar` and `aten.lerp.Tensor`), a
-  composition of `sub`, `mul` and `add`
+- Add a rule for `lerp` (`aten.lerp.Scalar` and `aten.lerp.Tensor`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/345)).
-- Add a rule for `aten.addcdiv.default`, a composition of `div`, `mul` and
-  `add`
+- Add a rule for `aten.addcdiv.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/346)).
-- Add a rule for `aten.maximum.default`: every coefficient comes from the
-  operand with the larger primal and, where the primals are equal, is the
-  average of both operands' coefficients, like the tangent of `torch.func.jvp`.
-  The Adam and AdamW tests gain amsgrad cases
+- Add rules for the comparisons `eq`, `ne`, `lt`, `le`, `gt` and `ge` of a jet
+  with a tensor or a number
+  ([PR](https://github.com/f-dangel/torch-jet/pull/355)).
+- Add a rule for `aten.maximum.default`
   ([PR](https://github.com/f-dangel/torch-jet/pull/348)).
-- Add rules for the ten `_foreach_*` ops that PyTorch's functional SGD, Adam
-  and AdamW kernels use with `foreach=True`: each applies the per-tensor rule
-  to every entry of its tensor lists
+- Add rules for the `_foreach_*` ops that PyTorch's functional SGD, Adam and
+  AdamW kernels use with `foreach=True`
   ([PR](https://github.com/f-dangel/torch-jet/pull/350)).
 - An input leaf of a jet function may be a plain tensor: a constant
   ([PR](https://github.com/f-dangel/torch-jet/pull/351)).
@@ -46,15 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   immutable ones, so its output can be modified and passed back in as an
   argument
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
-- A jet through Adam is no longer NaN when the gradient jet of a parameter
-  entry is exactly zero (e.g. a weight of an input that is always zero): where
-  the numerator's whole jet is zero, the `addcdiv` rule returns zero quotient
-  coefficients, whatever the denominator's
-  ([PR](https://github.com/f-dangel/torch-jet/pull/349)).
+
 ### Internal
 
-- A test traces one Adam step and calls its jet once per training step, with
-  the optimizer state passed in and out; it matches the jet of the whole loop
+- A test takes a jet through one Adam step at a time, with the optimizer state
+  passed in and out
   ([PR](https://github.com/f-dangel/torch-jet/pull/352)).
 - Tests take jets through a training loop with PyTorch's functional Adam and
   AdamW kernels `torch.optim.adam.adam` and `torch.optim.adamw.adamw` (weight
@@ -62,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/347)).
 - Tests take jets through a training loop with PyTorch's functional SGD kernel
   `torch.optim.sgd.sgd` (momentum, dampening, weight decay, Nesterov,
-  maximize) and pin that lazily initialized (`None`) momentum buffers raise
+  maximize; momentum buffers that start at zero or at `None`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/343)).
 - Comments and docstrings that no longer matched the code are corrected
   ([PR](https://github.com/f-dangel/torch-jet/pull/339)).

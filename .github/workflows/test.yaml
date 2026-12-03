@@ -13,7 +13,7 @@ jobs:
         python-version: ["3.12"]
         torch-version: ["2.15.*", ""]  # "" installs the latest torch
         suite: ["unit", "models"]  # unit: `-m "not models"` + doctest; models: `-m models`
-        # torchvision pins torch exactly, so pin it with the matching release
+        # the torchvision release that matches the pinned torch
         include:
           - torch-version: "2.15.*"
             torchvision-version: "0.29.*"

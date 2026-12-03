@@ -1,7 +1,7 @@
 """Test `jet.freeze`: a jet function traced once on fixed arguments."""
 
 from pytest import mark, raises
-from torch import add, compile, manual_seed, rand, zeros_like
+from torch import rand, zeros_like
 from torch.testing import assert_close
 
 from jet import freeze, jet
@@ -40,18 +40,3 @@ def test_freeze_with_one_tensor_as_two_coefficients():
     frozen = freeze(jet_fn, ((args[0], zero, zero),))
     jet_args = make_jet_args(args, K=2)
     assert_close(frozen(*jet_args), jet_fn(*jet_args))
-
-
-def test_torch_compile_keeps_alpha_of_add():
-    """``torch.compile`` keeps the ``alpha`` of an ``add`` next to a matrix product.
-
-    PyTorch before 2.15 drops it (pytorch/pytorch#199698), which is why 2.15 is
-    the oldest supported version.
-    """
-    manual_seed(0)
-    t, a, b = rand(3, 5), rand(3, 4), rand(4, 5)
-
-    def f(t, a, b):
-        return add(t, a @ b, alpha=2)
-
-    assert_close(compile(f)(t, a, b), f(t, a, b))

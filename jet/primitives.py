@@ -16,12 +16,13 @@ At each nonlinear collapsed op, the K-th output coefficient is computed as
 from collections.abc import Iterator, Sequence
 from functools import partial, reduce
 from math import pi, sqrt
-from operator import add, mul, sub
+from operator import mul
 from typing import Callable, Self
 
 from scipy.special import comb, factorial, stirling2
 from torch import (
     Tensor,
+    add,
     addcmul,
     addmm,
     cat,
@@ -34,6 +35,7 @@ from torch import (
     ops,
     sigmoid,
     sin,
+    sub,
     tanh,
     where,
     zeros,
@@ -1013,20 +1015,16 @@ def _addsub(
     other: Tensor | JetTuple | float | int,
     op: Callable[[Tensor, Tensor], Tensor],
     neg: Callable[[Tensor], Tensor],
-    alpha: float | int = 1,
 ) -> Tensor | JetTuple | float | int:
     """Shared body for the additive rules ``add`` and ``sub``.
 
     Additive ops are linear, so a one-sided jet maps coefficient-wise (the
-    constant operand contributes only to the primal). ``neg`` flips the sign of
-    the coefficients when the jet is the *second* operand of a subtraction
-    (``self - other`` differentiates ``other`` with a minus); it is the identity
-    for ``add``. Mode-agnostic: the broadcast helper and constructor follow the
-    jet operand's ``collapsed`` flag. ``alpha`` scales ``other`` through the
-    ``mul`` rule first (``self ± alpha * other``).
+    constant operand contributes only to the primal). ``op`` computes ``self ±
+    alpha * other``, and ``neg`` is ``op(0, ·)``: the coefficient of the result
+    when the jet is the *second* operand (``± alpha`` times its own; the
+    identity for a plain ``add``). Mode-agnostic: the broadcast helper and
+    constructor follow the jet operand's ``collapsed`` flag.
     """
-    if alpha != 1:
-        other = jet_mul(other, alpha)
     self_is = isinstance(self, JetTuple)
     other_is = isinstance(other, JetTuple)
     if self_is and other_is:
@@ -1060,7 +1058,8 @@ def jet_add(
         The value and its Taylor coefficients, or a plain constant when both
         operands are constants.
     """
-    return _addsub(self, other, add, lambda c: c, alpha)
+    scale = (lambda c: c) if alpha == 1 else (lambda c: alpha * c)
+    return _addsub(self, other, partial(add, alpha=alpha), scale)
 
 
 def jet_sub(
@@ -1079,7 +1078,7 @@ def jet_sub(
         The value and its Taylor coefficients, or a plain constant when both
         operands are constants.
     """
-    return _addsub(self, other, sub, lambda c: -c, alpha)
+    return _addsub(self, other, partial(sub, alpha=alpha), lambda c: -alpha * c)
 
 
 def jet_rsub(

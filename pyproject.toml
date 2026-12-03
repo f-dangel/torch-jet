@@ -31,7 +31,7 @@ classifiers = [
 dynamic = ["version"]
 # Dependencies of the project:
 dependencies = [
-    "torch>=2.10,<3",
+    "torch>=2.15,<3",
     "scipy",
 ]
 

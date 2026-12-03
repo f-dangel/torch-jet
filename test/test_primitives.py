@@ -1679,8 +1679,7 @@ def test_div_self_is_exact(collapsed: bool, device: str):
 def test_maximum_nonfinite_smaller_operand(device: str):
     """A non-finite coefficient of the smaller operand does not reach the result.
 
-    The result is the larger operand's coefficient. ``torch.func.jvp`` returns
-    the same in PyTorch 2.14, but NaN in PyTorch 2.10.
+    The result is the larger operand's coefficient, as from ``torch.func.jvp``.
     """
     kw = device_kw(device)
     x, y = tensor([2.0, 1.0], **kw), tensor([1.0, 2.0], **kw)  # larger: x, then y

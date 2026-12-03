@@ -423,11 +423,12 @@ def _leibniz(
             if reduced:
                 term_j = term_j.sum(0)
             # Scale after the reduction, so the scaled copy is never R-sized, and
-            # skip the multiply when the binomial factor is 1 (most terms, all
-            # but the middle one at K=2): fewer graph nodes, same values.
-            if c != 1:
-                term_j = c * term_j
-            term = term_j if term is None else term + term_j
+            # inside the sum, so it never exists on its own. The first term has
+            # no sum to join; its binomial factor is 1 unless a term vanished.
+            if term is None:
+                term = term_j if c == 1 else c * term_j
+            else:
+                term = _scaled_add(term, term_j, c)
         coeffs += (term,)  # ``None`` iff every term vanished: a symbolic zero
     return coeffs
 

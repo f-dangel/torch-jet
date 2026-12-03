@@ -3,7 +3,7 @@
 from typing import Callable
 
 from pytest import mark, raises
-from torch import Tensor, add, compile, manual_seed, ops, rand, zeros_like
+from torch import Tensor, add, compile, manual_seed, matmul, ops, rand, zeros_like
 from torch.testing import assert_close
 
 from jet import freeze, jet
@@ -51,7 +51,10 @@ def _add_scaled_product(t: Tensor, a: Tensor, b: Tensor) -> Tensor:
 
 
 #: Functions whose jet adds a scaled matrix product, their argument shapes, and K.
-SCALED_PRODUCT_CASES = {"add_alpha": (_add_scaled_product, [(3, 5), (3, 4), (4, 5)], 1)}
+SCALED_PRODUCT_CASES = {
+    "add_alpha": (_add_scaled_product, [(3, 5), (3, 4), (4, 5)], 1),
+    "product_rule": (matmul, [(3, 4), (4, 5)], 2),
+}
 
 
 @mark.parametrize(

@@ -236,7 +236,7 @@ def _apply_linear(
     """
     out0 = op(self[0]) if primal is None else primal
     K = len(self) - 1
-    vop = vmap(op)
+    vop = vmap(op) if self.collapsed else None
 
     def apply(k: int) -> Tensor | None:
         c = self[k]

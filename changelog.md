@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- An eager jet in standard mode has less overhead per linear op
+  ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
 - The test oracle substitutes `batch_norm` without running statistics by its
   definition, since the fused op has no valid third derivative in training mode
   ([PR](https://github.com/f-dangel/torch-jet/pull/360)).

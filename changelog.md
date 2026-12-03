@@ -67,6 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Docs: the parameter vector in the PINN example renders in bold
+  ([PR](https://github.com/f-dangel/torch-jet/pull/376)).
 - An eager jet in standard mode has less overhead per linear op
   ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
 - The test oracle substitutes `batch_norm` without running statistics by its

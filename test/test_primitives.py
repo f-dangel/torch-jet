@@ -388,22 +388,26 @@ def _norm_case(
     }
 
 
-def _bn_variant(shape: tuple[int, ...], eps: float = 1e-5) -> dict[str, Any]:
-    """Eval batch norm at ``shape`` (see :func:`_norm_cases`).
+def _bn_variant(
+    shape: tuple[int, ...], eps: float = 1e-5, training: bool = False
+) -> dict[str, Any]:
+    """Batch norm at ``shape`` (see :func:`_norm_cases`).
 
     Eval-mode batch norm is affine, so the generic oracle (reverse-mode AD of
     the fused op) is exact. The running statistics are closed-over plain
-    tensors (never jets), like module buffers.
+    tensors (never jets), like module buffers. Training mode has none.
     """
     C = shape[1]
+    stats = lambda kw: (randn(C, **kw), rand(C, **kw) + 0.5)  # noqa: E731
     return {
         "call": lambda x, w, b, rm, rv: batch_norm(
-            x, rm, rv, w, b, training=False, eps=eps
+            x, rm, rv, w, b, training=training, eps=eps
         ),
         "shape": shape,
         "param_shape": (C,),
-        "consts": lambda kw: (randn(C, **kw), rand(C, **kw) + 0.5),
-        "suffix": f"_{len(shape)}d" + ("_eps" if eps != 1e-5 else ""),
+        "consts": (lambda kw: (None, None)) if training else stats,
+        "suffix": f"_{len(shape)}d{'_train' if training else ''}"
+        + ("_eps" if eps != 1e-5 else ""),
     }
 
 
@@ -454,6 +458,12 @@ _BN_GRID = (
     ),
     (("J",), (("C", "C"),), ({"shape": (4, 3, 5, 5), "eps": 1e-2},)),  # non-default eps
     (("J",), (("C", "C"), ("J", "J")), _BN_RANKS),  # 3d / 5d / 2d
+    # Training mode. On CUDA, an input of rank 3 or higher with weight and bias
+    # goes to cuDNN, whose rule is eval-only: both at 2d, the weight alone (and a
+    # non-default eps) at 4d.
+    (("J",), (("N", "N"),), ({"shape": (4, 3, 5, 5), "training": True},)),
+    (("J", "C"), (("J", "J"), ("C", "C")), ({"shape": (4, 3), "training": True},)),
+    (("J",), (("J", "N"),), ({"shape": (4, 3, 5, 5), "training": True, "eps": 1e-2},)),
 )
 # ``nn.LayerNorm`` has weight and bias, weight only (``bias=False``), or
 # neither. Normalizing over two dims (ConvNeXt) also runs with jet weight/bias.
@@ -1352,39 +1362,32 @@ def test_primitive(config: dict[str, Any], K: int, collapsed: bool, device: str)
 
 
 def test_batch_norm_training_raises(collapsed: bool, device: str):
-    """Training-mode batch norm is unsupported and must raise clearly.
+    """Training-mode batch norm with running statistics must raise clearly.
 
-    Only eval mode is implemented. Training is deferred until PyTorch fixes its
-    fused ``native_batch_norm``'s incorrect higher-order autograd in training
-    (pytorch/pytorch#186256): until then the fused op cannot serve as a
-    correctness oracle, and we do not maintain a separate manual normalization
-    just to validate a training rule. A ``training=True`` call must raise a clear
-    error rather than silently mis-normalize.
+    The rule would not update them, as the op does in place.
     """
     manual_seed(0)
     kw = device_kw(device)
-    (x,) = (rand(4, 3, 5, 5, **kw),)
+    x, running_mean, running_var = rand(4, 3, 5, 5, **kw), rand(3, **kw), rand(3, **kw)
 
     def f(x):
-        return batch_norm(x, None, None, None, None, training=True, eps=1e-5)
+        return batch_norm(x, running_mean, running_var, training=True)
 
     jet_args = make_jet_args((x,), 2, collapsed=collapsed)
-    with raises(NotImplementedError, match="eval mode only"):
+    with raises(NotImplementedError, match="does not update running statistics"):
         jet(f, (x,), collapsed=collapsed)(*jet_args)
 
 
 def test_batch_norm_eval_without_running_stats_raises(collapsed: bool, device: str):
     """Eval-mode batch norm without running statistics must raise clearly.
 
-    With ``running_mean``/``running_var`` set to ``None``, ATen falls back to
-    batch statistics even in eval mode -- the non-affine path the rule does not
-    implement. It must raise a clear error rather than a cryptic ``TypeError``
-    from ``None + eps``.
+    PyTorch refuses it too. The rule, called directly, must raise a clear error
+    rather than a cryptic ``TypeError`` from ``None + eps``.
     """
     kw = device_kw(device)
     tup = partial(JetTuple, collapsed=collapsed)
     x = tup((rand(4, 3, 5, 5, **kw), rand(4, 3, 5, 5, **kw)))
-    with raises(NotImplementedError, match="running statistics"):
+    with raises(NotImplementedError, match="requires running statistics"):
         native_batch_norm(x, None, None, None, None, False, 0.1, 1e-5)
 
 

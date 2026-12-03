@@ -1,13 +1,10 @@
 """Test `jet.freeze`: a jet function traced once on fixed arguments."""
 
-from typing import Callable
-
 from pytest import mark, raises
-from torch import Tensor, add, compile, manual_seed, matmul, ops, rand, zeros_like
+from torch import add, compile, manual_seed, rand, zeros_like
 from torch.testing import assert_close
 
 from jet import freeze, jet
-from jet.tracing import capture_graph
 from test.utils import SCALAR_OUTPUT_CASES, make_jet_args, setup_case, tolerances_for
 
 MODES = [(1, False), (2, False), (2, True)]
@@ -45,42 +42,16 @@ def test_freeze_with_one_tensor_as_two_coefficients():
     assert_close(frozen(*jet_args), jet_fn(*jet_args))
 
 
-def _add_scaled_product(t: Tensor, a: Tensor, b: Tensor) -> Tensor:
-    """``t + 2 a b`` with the factor passed as ``alpha``."""
-    return add(t, a @ b, alpha=2)
-
-
-#: Functions whose jet adds a scaled matrix product, their argument shapes, and K.
-SCALED_PRODUCT_CASES = {
-    "add_alpha": (_add_scaled_product, [(3, 5), (3, 4), (4, 5)], 1),
-    "product_rule": (matmul, [(3, 4), (4, 5)], 2),
-}
-
-
-@mark.parametrize(
-    "f, shapes, K", SCALED_PRODUCT_CASES.values(), ids=SCALED_PRODUCT_CASES
-)
-def test_jet_graph_has_no_add_with_alpha(f: Callable, shapes: list[tuple], K: int):
-    """No ``add`` node of a jet carries an ``alpha``.
-
-    ``torch.compile`` drops the ``alpha`` of an ``add`` next to a matrix
-    product (pytorch/pytorch#199698), which would make a compiled jet wrong.
-    """
-    args = tuple(rand(*shape) for shape in shapes)
-    mod, _ = capture_graph(jet(f, args), make_jet_args(args, K))
-    adds = [n for n in mod.graph.nodes if n.target == ops.aten.add.Tensor]
-    assert adds
-    assert all(n.kwargs.get("alpha", 1) == 1 for n in adds)
-
-
-@mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="pytorch/pytorch#199698. If this passes, the PyTorch in use has the"
-    " fix: let `jet.primitives._scaled_add` use `add` from this version on.",
-)
 def test_torch_compile_keeps_alpha_of_add():
-    """``torch.compile`` drops the ``alpha`` of an ``add`` next to a matrix product."""
+    """``torch.compile`` keeps the ``alpha`` of an ``add`` next to a matrix product.
+
+    PyTorch before 2.15 drops it (pytorch/pytorch#199698), which is why 2.15 is
+    the oldest supported version.
+    """
     manual_seed(0)
-    args = rand(3, 5), rand(3, 4), rand(4, 5)
-    assert_close(compile(_add_scaled_product)(*args), _add_scaled_product(*args))
+    t, a, b = rand(3, 5), rand(3, 4), rand(4, 5)
+
+    def f(t, a, b):
+        return add(t, a @ b, alpha=2)
+
+    assert_close(compile(f)(t, a, b), f(t, a, b))

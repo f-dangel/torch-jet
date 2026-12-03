@@ -81,8 +81,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AdamW kernels `torch.optim.adam.adam` and `torch.optim.adamw.adamw` (weight
   decay, maximize)
   ([PR](https://github.com/f-dangel/torch-jet/pull/347)).
-- Jets of products such as `matmul` and convolution take one operation fewer
-  for every term of the Leibniz sum that has a binomial factor
+- Jets of products such as `matmul` and convolution take fewer operations per
+  call from second order on
   ([PR](https://github.com/f-dangel/torch-jet/pull/369)).
 - Tests take jets through a training loop with PyTorch's functional SGD kernel
   `torch.optim.sgd.sgd` (momentum, dampening, weight decay, Nesterov,

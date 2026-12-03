@@ -55,8 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
-- Rules of linear ops build `vmap` of their op only for a batched coefficient,
-  which lowers the overhead per call of an eager jet
+- An eager jet in standard mode has less overhead per linear op
   ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
 - Docs: fix rendering glitches on the API page and in the examples
   ([PR](https://github.com/f-dangel/torch-jet/pull/359)).

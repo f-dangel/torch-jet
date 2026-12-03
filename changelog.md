@@ -71,6 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Jets of products such as `matmul` and convolution take fewer operations per
+  call from second order on
+  ([PR](https://github.com/f-dangel/torch-jet/pull/369)).
 - Jets of `add` and `sub` with `alpha` take fewer operations per call
   ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
 - An eager jet in standard mode has less overhead per linear op
@@ -90,9 +93,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AdamW kernels `torch.optim.adam.adam` and `torch.optim.adamw.adamw` (weight
   decay, maximize)
   ([PR](https://github.com/f-dangel/torch-jet/pull/347)).
-- Jets of products such as `matmul` and convolution take fewer operations per
-  call from second order on
-  ([PR](https://github.com/f-dangel/torch-jet/pull/369)).
 - Tests take jets through a training loop with PyTorch's functional SGD kernel
   `torch.optim.sgd.sgd` (momentum, dampening, weight decay, Nesterov,
   maximize; momentum buffers that start at zero or at `None`)

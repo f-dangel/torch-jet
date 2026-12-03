@@ -52,11 +52,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
+- `common_subexpression_elimination` no longer merges independent random draws
+  (two `randn` calls, two dropouts) into one
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- `common_subexpression_elimination` no longer merges operations whose
+  constants differ only in type or in the sign of zero (`x + 1` and `x + 1.0`,
+  `x * 0.0` and `x * -0.0`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
 
 ### Internal
 
 - An eager jet in standard mode has less overhead per linear op
   ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
+- The test oracle substitutes `batch_norm` without running statistics by its
+  definition, since the fused op has no valid third derivative in training mode
+  ([PR](https://github.com/f-dangel/torch-jet/pull/360)).
+- Docs: types and PyTorch objects on the API page link to the PyTorch and
+  Python documentation
+  ([PR](https://github.com/f-dangel/torch-jet/pull/362)).
 - Docs: fix rendering glitches on the API page and in the examples
   ([PR](https://github.com/f-dangel/torch-jet/pull/359)).
 - A test takes a jet through one SGD or Adam step at a time, with the optimizer

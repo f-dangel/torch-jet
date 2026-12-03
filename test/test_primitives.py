@@ -55,6 +55,7 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
+from torch.func import vmap
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -1674,6 +1675,17 @@ def test_div_self_is_exact(collapsed: bool, device: str):
         assert_close(c, zeros_like(c), atol=0, rtol=0)
     composed = jet(lambda x: x * x**-1, (x,), collapsed=collapsed)(*jet_args)
     assert 1e-3 > composed[K].abs().max() > 0
+
+
+def test_gelu_under_vmap_over_primals(collapsed: bool, device: str):
+    """``vmap`` of a ``gelu`` jet over a batch of primals matches a loop."""
+    x = 2 * randn(3, 4, **device_kw(device))
+    jet_fn = jet(gelu, (x[0],), collapsed=collapsed)
+    jet_args = [make_jet_args((row,), 2, collapsed)[0] for row in x]
+    want = [stack(coeffs) for coeffs in zip(*map(jet_fn, jet_args))]
+    out = vmap(lambda *arg: jet_fn(arg))(*map(stack, zip(*jet_args)))
+    for o, w in zip(out, want, strict=True):
+        assert_close(o, w, **tolerances_for(device))
 
 
 def test_maximum_nonfinite_smaller_operand(device: str):

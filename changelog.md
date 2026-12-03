@@ -70,9 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/362)).
 - Docs: fix rendering glitches on the API page and in the examples
   ([PR](https://github.com/f-dangel/torch-jet/pull/359)).
-- The exact `gelu` rule takes its value and first derivative from PyTorch's
-  `gelu` and `gelu_backward` kernels: fewer operations per call, and the primal
-  of the jet is exactly `gelu(x)`
+- A jet through exact `gelu` runs fewer operations per call, and its primal is
+  exactly `gelu(x)`
   ([PR](https://github.com/f-dangel/torch-jet/pull/367)).
 - A test takes a jet through one SGD or Adam step at a time, with the optimizer
   state passed in and out

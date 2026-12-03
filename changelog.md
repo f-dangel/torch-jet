@@ -61,6 +61,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The test oracle substitutes `batch_norm` without running statistics by its
   definition, since the fused op has no valid third derivative in training mode
   ([PR](https://github.com/f-dangel/torch-jet/pull/360)).
+- Docs: types and PyTorch objects on the API page link to the PyTorch and
+  Python documentation
+  ([PR](https://github.com/f-dangel/torch-jet/pull/362)).
+- Docs: fix rendering glitches on the API page and in the examples
+  ([PR](https://github.com/f-dangel/torch-jet/pull/359)).
 - A test takes a jet through one SGD or Adam step at a time, with the optimizer
   state passed in and out
   ([PR](https://github.com/f-dangel/torch-jet/pull/352)).

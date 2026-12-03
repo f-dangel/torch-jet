@@ -15,7 +15,7 @@ def common_subexpression_elimination(graph: Graph) -> bool:
     Examples:
         >>> from torch import allclose, ones, zeros
         >>> from jet import capture_graph, common_subexpression_elimination
-        >>> # ``x + x`` appears twice, so tracing emits two identical add nodes.
+        >>> # x + x appears twice, so tracing emits two identical add nodes.
         >>> mod, _ = capture_graph(lambda x: (x + x) + (x + x), (zeros(3),))
         >>> sum(n.op == "call_function" for n in mod.graph.nodes)
         3
@@ -23,7 +23,7 @@ def common_subexpression_elimination(graph: Graph) -> bool:
         True
         >>> sum(n.op == "call_function" for n in mod.graph.nodes)
         2
-        >>> # CSE edits the graph in place; recompile so ``mod`` uses the new graph.
+        >>> # CSE edits the graph in place; recompile so mod uses the new graph.
         >>> _ = mod.recompile()
         >>> allclose(mod(ones(3)), 4 * ones(3))
         True

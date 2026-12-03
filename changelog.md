@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- Require PyTorch 2.15 or newer. With older versions, `torch.compile` drops the
+  `alpha` of an `add` next to a matrix product
+  ([pytorch/pytorch#199698](https://github.com/pytorch/pytorch/issues/199698)),
+  so a compiled jet could be wrong without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/375)).
 - A jet of a jet of a product works again: the fused `addcmul` that the
   Leibniz rule emits since [PR 318](https://github.com/f-dangel/torch-jet/pull/318)
   has a rule of its own, a composition of `mul` and `add`

@@ -31,9 +31,8 @@ def _decomposed() -> dict:
 
     Each decomposition is the formula a hand-written rule would compute anyway,
     and every op in it has a rule. Only graphs that contain one of these ops
-    change. The cudnn/miopen batch-norm backward variants are deliberately
-    absent: their decomposition takes the training path, which reads batch
-    statistics the forward rule does not provide.
+    change. The cudnn batch-norm backward decomposes to the native one in
+    training mode, which reads the batch statistics the forward rule returns.
 
     The table lives in the private ``torch._decomp`` module. If a torch release
     moves it, the library stays importable and only a jet of a graph that
@@ -51,6 +50,7 @@ def _decomposed() -> dict:
         [
             ops.aten.native_layer_norm_backward.default,
             ops.aten.native_batch_norm_backward.default,
+            ops.aten.cudnn_batch_norm_backward.default,
             ops.aten._softmax_backward_data.default,
             ops.aten._log_softmax_backward_data.default,
             ops.aten.sigmoid_backward.default,

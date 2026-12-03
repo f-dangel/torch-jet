@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 from pytest import mark, raises
 from torch import (
+    Tensor,
+    add,
     addcmul,
     addmm,
     bfloat16,
@@ -49,8 +51,10 @@ from torch import (
     sin,
     sqrt,
     stack,
+    sub,
     tanh,
     tensor,
+    uint8,
     where,
     zeros_like,
 )
@@ -1676,11 +1680,23 @@ def test_div_self_is_exact(collapsed: bool, device: str):
     assert 1e-3 > composed[K].abs().max() > 0
 
 
+@mark.parametrize("op", [add, sub], ids=["add", "sub"])
+def test_alpha_times_uint8_constant(op: Callable, collapsed: bool, device: str):
+    """``alpha`` times a ``uint8`` constant does not wrap around."""
+    x = rand(4, **device_kw(device))
+    constant = tensor([1, 2, 3, 200], dtype=uint8, device=device)
+
+    def f(x: Tensor) -> Tensor:
+        return op(x, constant, alpha=-3)
+
+    out = jet(f, (x,), collapsed=collapsed)(*make_jet_args((x,), 2, collapsed))
+    assert_close(out[0], f(x))
+
+
 def test_maximum_nonfinite_smaller_operand(device: str):
     """A non-finite coefficient of the smaller operand does not reach the result.
 
-    The result is the larger operand's coefficient. ``torch.func.jvp`` returns
-    the same in PyTorch 2.14, but NaN in PyTorch 2.10.
+    The result is the larger operand's coefficient, as from ``torch.func.jvp``.
     """
     kw = device_kw(device)
     x, y = tensor([2.0, 1.0], **kw), tensor([1.0, 2.0], **kw)  # larger: x, then y

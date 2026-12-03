@@ -1010,16 +1010,6 @@ def jet_threshold(
 # --- Arithmetic ---
 
 
-def _scaled_add(x: Tensor, y: Tensor | float | int, alpha: float | int) -> Tensor:
-    """Compute ``x + alpha * y`` with one kernel.
-
-    Stands in for ``add(x, y, alpha=alpha)``: ``torch.compile`` drops that
-    ``alpha`` when ``x`` or ``y`` is a matrix product (pytorch/pytorch#199698,
-    present up to PyTorch 2.15.0), but keeps the one of ``sub``.
-    """
-    return add(x, y) if alpha == 1 else sub(x, y, alpha=-alpha)
-
-
 def _addsub(
     self: Tensor | JetTuple | float | int,
     other: Tensor | JetTuple | float | int,
@@ -1069,7 +1059,7 @@ def jet_add(
         operands are constants.
     """
     scale = (lambda c: c) if alpha == 1 else (lambda c: alpha * c)
-    return _addsub(self, other, partial(_scaled_add, alpha=alpha), scale)
+    return _addsub(self, other, partial(add, alpha=alpha), scale)
 
 
 def jet_sub(

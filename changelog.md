@@ -75,6 +75,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Jets of products such as `matmul` and convolution take fewer operations per
+  call from second order on
+  ([PR](https://github.com/f-dangel/torch-jet/pull/369)).
 - Docs: the parameter vector in the PINN example renders in bold
   ([PR](https://github.com/f-dangel/torch-jet/pull/376)).
 - Jets of `add` and `sub` with `alpha` take fewer operations per call

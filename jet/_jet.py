@@ -99,6 +99,28 @@ def jet(
         >>> f0, f1, f2 = jet_f((x0, x1, None))  # symbolic zero
         >>> g0, g1, g2 = jet_f((x0, x1, zeros(1)))  # materialized zero
         >>> assert f0.allclose(g0) and f1.allclose(g1) and f2.allclose(g2)
+
+        **In-place write** (refused if it goes into a tensor from outside ``f``)
+
+        >>> counter = zeros(1)
+        >>> def f(x):
+        ...     counter.add_(1)  # writes into a tensor that f closes over
+        ...     return x * counter
+        >>> try:
+        ...     jet(f, (zeros(1),))
+        ... except NotImplementedError:
+        ...     print("refused")
+        refused
+
+        Pass the tensor as an argument, clone it, write into the clone, and
+        return it. Its new value is then part of the jet.
+
+        >>> def g(counter, x):
+        ...     counter = counter.clone().add_(1)
+        ...     return x * counter, counter
+        >>> jet_g = jet(g, (zeros(1), zeros(1)))
+        >>> (g0, g1), (c0, c1) = jet_g((zeros(1), zeros(1)), (x0, x1))
+        >>> assert c0.allclose(Tensor([1.0])) and g0.allclose(x0)
     """
     # Attention is traced on its math path. A fused kernel cannot propagate
     # Taylor coefficients, which need the softmax structure explicit, and its

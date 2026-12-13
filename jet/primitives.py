@@ -16,12 +16,13 @@ At each nonlinear collapsed op, the K-th output coefficient is computed as
 from collections.abc import Iterator, Sequence
 from functools import partial, reduce
 from math import pi, sqrt
-from operator import add, mul, sub
+from operator import mul
 from typing import Callable, Self
 
 from scipy.special import comb, factorial, stirling2
 from torch import (
     Tensor,
+    add,
     addcmul,
     addmm,
     cat,
@@ -31,16 +32,18 @@ from torch import (
     log,
     matmul,
     maximum,
+    ones,
     ops,
     sigmoid,
     sin,
+    sub,
     tanh,
     where,
     zeros,
     zeros_like,
 )
 from torch.func import vmap
-from torch.nn.functional import hardtanh
+from torch.nn.functional import gelu, hardtanh
 from torch.utils._pytree import register_pytree_node
 
 from jet.utils import integer_partitions, multiplicity
@@ -236,7 +239,7 @@ def _apply_linear(
     """
     out0 = op(self[0]) if primal is None else primal
     K = len(self) - 1
-    vop = vmap(op)
+    vop = vmap(op) if self.collapsed else None
 
     def apply(k: int) -> Tensor | None:
         c = self[k]
@@ -773,13 +776,18 @@ def _gelu_exact_derivatives(x0: Tensor, K: int) -> dict[int, Tensor]:
     with the probabilists' Hermite polynomials ``He_0 = 1``, ``He_1 = x``,
     ``He_n = x He_{n-1} - (n-1) He_{n-2}``, the Leibniz rule on ``x Phi``
     gives ``gelu^(n) = (-1)^(n-1) phi (He_n - He_{n-2})`` for ``n >= 2``
-    (e.g. ``gelu'' = phi (2 - x^2)``).
+    (e.g. ``gelu'' = phi (2 - x^2)``). The value and ``gelu'`` come from
+    PyTorch's kernels: ``gelu_backward`` scales its first argument, here
+    ones, by ``gelu'``.
     """
-    cdf = 0.5 * (1 + erf(x0 / sqrt(2)))
-    d = {0: x0 * cdf}
+    d = {0: gelu(x0)}
     if K >= 1:
+        # An expanded scalar takes no memory; a 0-dim one fails under ``vmap``
+        # (https://github.com/pytorch/pytorch/issues/209428).
+        one = ones((), dtype=x0.dtype, device=x0.device).expand(x0.shape)
+        d[1] = ops.aten.gelu_backward.default(one, x0)
+    if K >= 2:
         pdf = exp(-0.5 * x0**2) / sqrt(2 * pi)
-        d[1] = cdf + x0 * pdf
         he_prev, he = 1.0, x0  # He_{n-2}, He_{n-1}
         for n in range(2, K + 1):
             he_next = x0 * he - (n - 1) * he_prev
@@ -1013,20 +1021,16 @@ def _addsub(
     other: Tensor | JetTuple | float | int,
     op: Callable[[Tensor, Tensor], Tensor],
     neg: Callable[[Tensor], Tensor],
-    alpha: float | int = 1,
 ) -> Tensor | JetTuple | float | int:
     """Shared body for the additive rules ``add`` and ``sub``.
 
     Additive ops are linear, so a one-sided jet maps coefficient-wise (the
-    constant operand contributes only to the primal). ``neg`` flips the sign of
-    the coefficients when the jet is the *second* operand of a subtraction
-    (``self - other`` differentiates ``other`` with a minus); it is the identity
-    for ``add``. Mode-agnostic: the broadcast helper and constructor follow the
-    jet operand's ``collapsed`` flag. ``alpha`` scales ``other`` through the
-    ``mul`` rule first (``self ± alpha * other``).
+    constant operand contributes only to the primal). ``op`` computes ``self ±
+    alpha * other``, and ``neg`` is ``op(0, ·)``: the coefficient of the result
+    when the jet is the *second* operand (``± alpha`` times its own; the
+    identity for a plain ``add``). Mode-agnostic: the broadcast helper and
+    constructor follow the jet operand's ``collapsed`` flag.
     """
-    if alpha != 1:
-        other = jet_mul(other, alpha)
     self_is = isinstance(self, JetTuple)
     other_is = isinstance(other, JetTuple)
     if self_is and other_is:
@@ -1060,7 +1064,8 @@ def jet_add(
         The value and its Taylor coefficients, or a plain constant when both
         operands are constants.
     """
-    return _addsub(self, other, add, lambda c: c, alpha)
+    scale = (lambda c: c) if alpha == 1 else (lambda c: alpha * c)
+    return _addsub(self, other, partial(add, alpha=alpha), scale)
 
 
 def jet_sub(
@@ -1079,7 +1084,7 @@ def jet_sub(
         The value and its Taylor coefficients, or a plain constant when both
         operands are constants.
     """
-    return _addsub(self, other, sub, lambda c: -c, alpha)
+    return _addsub(self, other, partial(sub, alpha=alpha), lambda c: -alpha * c)
 
 
 def jet_rsub(

@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- `add` and `sub` with `alpha` and an integer constant as second operand match
+  PyTorch: the product of `alpha` and the constant no longer wraps around in the
+  constant's dtype
+  ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
+- Require PyTorch 2.15 or newer. With older versions, `torch.compile` drops the
+  `alpha` of an `add` next to a matrix product
+  ([pytorch/pytorch#199698](https://github.com/pytorch/pytorch/issues/199698)),
+  so a compiled jet could be wrong without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/375)).
 - A jet of a jet of a product works again: the fused `addcmul` that the
   Leibniz rule emits since [PR 318](https://github.com/f-dangel/torch-jet/pull/318)
   has a rule of its own, a composition of `mul` and `add`
@@ -55,9 +64,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
+- `common_subexpression_elimination` no longer merges independent random draws
+  (two `randn` calls, two dropouts) into one
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- `common_subexpression_elimination` no longer merges operations whose
+  constants differ only in type or in the sign of zero (`x + 1` and `x + 1.0`,
+  `x * 0.0` and `x * -0.0`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
 
 ### Internal
 
+- Docs: the parameter vector in the PINN example renders in bold
+  ([PR](https://github.com/f-dangel/torch-jet/pull/376)).
+- Jets of `add` and `sub` with `alpha` take fewer operations per call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
+- A jet through exact `gelu` runs fewer operations per call, and its primal is
+  exactly `gelu(x)`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/367)).
+- An eager jet in standard mode has less overhead per linear op
+  ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
 - The test oracle substitutes `batch_norm` without running statistics by its
   definition, since the fused op has no valid third derivative in training mode
   ([PR](https://github.com/f-dangel/torch-jet/pull/360)).

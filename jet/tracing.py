@@ -107,7 +107,7 @@ def _batch_norm(
 
 
 class _WriteOut(TorchFunctionMode):
-    """Replace ``F.batch_norm`` by :func:`_batch_norm` while a function is traced."""
+    """Replace ``F.batch_norm`` by :func:`_batch_norm` while a jet traces a function."""
 
     def __torch_function__(
         self, func: Callable, types: list, args: tuple = (), kwargs: dict | None = None
@@ -183,8 +183,7 @@ def capture_graph(
     flat_mocks, in_spec = tree_flatten(mock_args)
 
     def flat_f(*flat_tensors: Tensor) -> PyTree[Tensor]:
-        with _WriteOut():
-            return f(*tree_unflatten(list(flat_tensors), in_spec))
+        return f(*tree_unflatten(list(flat_tensors), in_spec))
 
     mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
     _replace_ops(mod)

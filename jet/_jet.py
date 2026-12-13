@@ -10,7 +10,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.utils._pytree import tree_flatten, tree_map, tree_unflatten
 
 from jet.jet_interpreter import JetInterpreter
-from jet.tracing import capture_graph
+from jet.tracing import _WriteOut, capture_graph
 from jet.utils import Jet, PyTree, _is_jet_leaf
 from jet.validation import validate_input_jet
 
@@ -92,8 +92,9 @@ def jet(
     # Attention is traced on its math path. A fused kernel cannot propagate
     # Taylor coefficients, which need the softmax structure explicit, and its
     # backward kernel has no rule, so a jet loses nothing by not seeing it. On
-    # MPS the math backend is itself one kernel, which has a rule.
-    with sdpa_kernel(SDPBackend.MATH):
+    # MPS the math backend is itself one kernel, which has a rule. Batch norm
+    # is written out where the fused op hides its writes of running statistics.
+    with sdpa_kernel(SDPBackend.MATH), _WriteOut():
         mod, _ = capture_graph(f, mock_args)
     interp = JetInterpreter(mod, collapsed=collapsed)
 

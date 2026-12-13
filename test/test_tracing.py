@@ -20,7 +20,7 @@ from pytest import mark, raises
 from torch import matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
-from torch.nn import Linear
+from torch.nn import BatchNorm1d, Linear
 from torch.testing import assert_close
 
 from jet import jet
@@ -122,3 +122,11 @@ def test_distinct_views_a_repeated_tensor():
     first, none, second = _distinct([x, None, x])
     assert first is x and none is None
     assert second is not x and second.data_ptr() == x.data_ptr()
+
+
+def test_capture_graph_keeps_batch_norm_fused():
+    """Only a jet writes batch norm out: a plain trace updates the module like a call."""
+    traced, called, x = BatchNorm1d(3), BatchNorm1d(3), rand(4, 3)
+    mod, _ = capture_graph(traced, (x,))
+    assert_close(mod(x), called(x))
+    assert_close(traced.running_mean, called.running_mean)

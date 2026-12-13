@@ -10,7 +10,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.utils._pytree import tree_flatten, tree_map, tree_unflatten
 
 from jet.jet_interpreter import JetInterpreter
-from jet.tracing import _assert_functional, capture_graph
+from jet.tracing import _outside_write, capture_graph
 from jet.utils import Jet, PyTree, _is_jet_leaf
 from jet.validation import validate_input_jet
 
@@ -64,8 +64,8 @@ def jet(
         ``(f_0, f_1, ..., f_K)``.
 
     Raises:
-        NotImplementedError: If the trace of ``f`` keeps an in-place op, e.g. a
-            write into a tensor that ``f`` closes over.
+        NotImplementedError: If ``f`` writes in place into one of its arguments
+            or into a tensor that it closes over.
 
     Examples:
         **Single-input**
@@ -99,7 +99,13 @@ def jet(
     # MPS the math backend is itself one kernel, which has a rule.
     with sdpa_kernel(SDPBackend.MATH):
         mod, _ = capture_graph(f, mock_args)
-    _assert_functional(mod)
+    if (write := _outside_write(mod)) is not None:
+        raise NotImplementedError(
+            f"The trace keeps the in-place op {write.target}. It writes into an "
+            "argument or into a tensor that the function closes over, which a jet "
+            "would not differentiate. Clone the tensor inside the function, write "
+            "into the clone, and return it if needed."
+        )
     interp = JetInterpreter(mod, collapsed=collapsed)
 
     def transformed(*args: PyTree[Jet]) -> PyTree[Jet]:

@@ -2,7 +2,7 @@
 
 from functools import partial
 from operator import getitem
-from typing import Any, Callable, Iterator
+from typing import Any, Callable
 from warnings import warn
 
 from torch import FunctionSchema, Tensor, ops
@@ -285,62 +285,38 @@ def _replace_ops(mod: GraphModule) -> None:
             node.target = _REPLACEMENTS[node.target]
 
 
-def _assert_functional(mod: GraphModule) -> None:
-    """Refuse a graph that writes into a tensor from outside of it.
+def _outside_write(mod: GraphModule) -> Node | None:
+    """Find an op that writes into an argument or into a closed-over tensor.
 
-    The tracer turns writes into values of the graph. One that it leaves in an
-    argument or in a tensor that the function closes over would run on each call
-    of a jet and would not be differentiated. A write into a tensor that the
-    graph creates itself is harmless.
+    The tracer turns most writes into values of the graph and leaves the others
+    as in-place ops. One into a tensor that the graph creates itself is harmless.
+    One into a tensor from outside changes that tensor on every call.
 
     Args:
-        mod: The graph module to check.
+        mod: The graph module to search.
 
-    Raises:
-        NotImplementedError: If an op writes into a tensor from outside the graph.
+    Returns:
+        The first node with such a write, or ``None``. A write whose target
+        cannot be followed back counts as one into a tensor from outside.
     """
     for node in mod.graph.nodes:
         schema = getattr(node.target, "_schema", None)
-        if schema is None or not schema.is_mutable:
-            continue
-        for arg, value in _schema_args(schema, node):
+        for arg, value in _schema_args(schema, node) if schema else ():
             if arg.alias_info and arg.alias_info.is_write and not _fresh(value):
-                raise NotImplementedError(
-                    f"The trace keeps the in-place op {node.target}. It writes into "
-                    "an argument or into a tensor that the function closes over, "
-                    "which a jet would not differentiate. Clone the tensor inside "
-                    "the function, write into the clone, and return it if needed."
-                )
+                return node
+    return None
 
 
-def _schema_args(schema: FunctionSchema, node: Node) -> Iterator[tuple[Any, Any]]:
-    """Pair the arguments of an op's schema with the values a node passes.
-
-    Args:
-        schema: The schema of the node's op.
-        node: The node that calls the op.
-
-    Yields:
-        The schema's argument and the node's value for it, if the node passes one.
-    """
-    for i, arg in enumerate(schema.arguments):
-        if i < len(node.args):
-            yield arg, node.args[i]
-        elif arg.name in node.kwargs:
-            yield arg, node.kwargs[arg.name]
+def _schema_args(schema: FunctionSchema, node: Node) -> list[tuple[Any, Any]]:
+    """Pair the arguments of an op's schema with the values that a node passes."""
+    values = dict(zip((a.name for a in schema.arguments), node.args)) | node.kwargs
+    return [(a, values[a.name]) for a in schema.arguments if a.name in values]
 
 
 def _fresh(node: Any) -> bool:
-    """Whether the graph itself created the memory behind a node's output.
+    """Whether the graph itself allocated the memory behind a value.
 
     Follows views and in-place ops back to the op that allocated the memory.
-
-    Args:
-        node: The value to check, usually a node.
-
-    Returns:
-        ``False`` if the memory belongs to an argument or a closed-over tensor,
-        or if this cannot be decided.
     """
     while isinstance(node, Node) and node.op == "call_function":
         if node.target is getitem:
@@ -350,10 +326,8 @@ def _fresh(node: Any) -> bool:
         if schema is None:
             return False
         # ``unsafe_chunk`` and its relatives return views without saying so.
-        if (
-            not any(r.alias_info for r in schema.returns)
-            and "unsafe" not in schema.name
-        ):
+        is_view = any(r.alias_info for r in schema.returns) or "unsafe" in schema.name
+        if not is_view:
             return True
         aliased = (v for arg, v in _schema_args(schema, node) if arg.alias_info)
         node = next(aliased, next(iter(node.args), None))

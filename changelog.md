@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   constants differ only in type or in the sign of zero (`x + 1` and `x + 1.0`,
   `x * 0.0` and `x * -0.0`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- The backward of `relu`, `threshold`, `hardtanh` and `relu6` with a constant
+  `grad_output` and a Taylor-expanded input no longer raises in a following
+  `zeros_like` or `cat`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/372)).
 
 ### Internal
 

@@ -59,6 +59,7 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
+from torch.func import vjp
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -760,6 +761,28 @@ def _sdpa_case(
     return {"id": cid, "f": build, "args_fn": partial(rand_jet_args, jets, shapes)}
 
 
+def _vjp_one_jet_case(fn: Callable, jets: str) -> dict[str, Any]:
+    """``cat`` of the jet operand and the VJP of ``fn`` at ``x`` with cotangent ``v``.
+
+    ``jets`` marks which of ``x`` / ``v`` is the jet, the other is a frozen
+    constant drawn under ``manual_seed(3)``. For ``"JC"``, the backward of a
+    piecewise-linear ``fn`` is a constant, which ``cat`` joins with a jet.
+    """
+
+    def build(device):
+        manual_seed(3)
+        consts = [randn(4, **device_kw(device)) for _ in jets]
+
+        def f(arg):
+            x, v = pick_operands((arg,), jets, consts)
+            return cat([vjp(fn, x)[1](v)[0], arg])
+
+        return f
+
+    cid = f"{fn.__name__}_vjp_{jets}"
+    return {"id": cid, "f": build, "args_fn": lambda: (randn(4),)}
+
+
 def _mha_sdpa(x):
     """``nn.MultiheadAttention``'s attention block, ``(L, B, H*E)`` in, ``(L*B, H*E)`` out.
 
@@ -795,6 +818,8 @@ PRIMITIVE_CASES = [
         "f": _stateless(lambda x: threshold(x, 0.1, -2.0)),
         "args_fn": lambda: (randn(3, 4),),
     },
+    # ---- Backward of a piecewise-linear op with one constant operand ---------
+    *(_vjp_one_jet_case(fn, jets) for fn in (relu, relu6) for jets in ("JC", "CJ")),
     # The kinks themselves: autograd's convention there (slope ``0`` at both
     # for hardsigmoid, ``0`` at ``-3`` and ``1`` at ``3`` for hardswish) must
     # hold on every device.

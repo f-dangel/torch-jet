@@ -71,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- Docs: the parameter vector in the PINN example renders in bold
+  ([PR](https://github.com/f-dangel/torch-jet/pull/376)).
 - Jets of `add` and `sub` with `alpha` take fewer operations per call
   ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
 - A jet through exact `gelu` runs fewer operations per call, and its primal is

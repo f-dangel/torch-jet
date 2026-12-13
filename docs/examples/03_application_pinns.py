@@ -76,8 +76,8 @@ def f_star(x: Tensor) -> Tensor:
 
 # %%
 #
-# To approximate $f^\star$, we use a neural network $f_\mathbf{\theta}$ with parameters
-# $\mathbf{\theta}$, in our case a $2 \to 64 \to 1$ MLP with tanh activation:
+# To approximate $f^\star$, we use a neural network $f_{\boldsymbol{\theta}}$ with parameters
+# $\boldsymbol{\theta}$, in our case a $2 \to 64 \to 1$ MLP with tanh activation:
 
 f = Sequential(Linear(2, 64), Tanh(), Linear(64, 1)).to(DTYPE)
 
@@ -106,26 +106,26 @@ print(f"Initial L2 error: {l2_error().item():.2e}")
 #
 # To train the neural network, we use a loss that enforces both the interior and the boundary conditions to hold. The total loss consists of two parts, the interior and the boundary loss
 # $$
-# \mathcal{L}(\mathbf{\theta}) = \mathcal{L}\_{\Omega}(\mathbf{\theta}) + \mathcal{L}\_{\partial \Omega}(\mathbf{\theta})\,,
+# \mathcal{L}(\boldsymbol{\theta}) = \mathcal{L}\_{\Omega}(\boldsymbol{\theta}) + \mathcal{L}\_{\partial \Omega}(\boldsymbol{\theta})\,,
 # $$
 # with interior loss ($(x_i, y_i) \sim \Omega$)
 # $$
-# \mathcal{L}\_\Omega(\mathbf{\theta}) = \frac{1}{2 N_{\Omega}} \sum_{i=1}^{N\_{\Omega}} \left\lVert \Delta f_{\mathbf{\theta}}(x_i, y_i) + 2 \pi^2 \sin(\pi x_i) \sin(\pi y_i) \right\rVert^2\,,
+# \mathcal{L}\_\Omega(\boldsymbol{\theta}) = \frac{1}{2 N_{\Omega}} \sum_{i=1}^{N\_{\Omega}} \left\lVert \Delta f_{\boldsymbol{\theta}}(x_i, y_i) + 2 \pi^2 \sin(\pi x_i) \sin(\pi y_i) \right\rVert^2\,,
 # $$
 # and boundary loss ($(x_j^\partial, y_j^\partial) \sim \partial \Omega$)
 # $$
-# \mathcal{L}\_{\partial\Omega}(\mathbf{\theta}) = \frac{1}{2 N_{\partial\Omega}} \sum_{i=1}^{N\_{\partial \Omega}} \left\lVert f_{\mathbf{\theta}}(x_j^\partial, y_j^\partial) \right\rVert^2\,.
+# \mathcal{L}\_{\partial\Omega}(\boldsymbol{\theta}) = \frac{1}{2 N_{\partial\Omega}} \sum_{i=1}^{N\_{\partial \Omega}} \left\lVert f_{\boldsymbol{\theta}}(x_j^\partial, y_j^\partial) \right\rVert^2\,.
 # $$
-# We can combine both losses into a single square loss, $\mathcal{L}(\mathbf{\theta}) = \frac{1}{2} \lVert \mathbf{r} \rVert^2$, with the residual
+# We can combine both losses into a single square loss, $\mathcal{L}(\boldsymbol{\theta}) = \frac{1}{2} \lVert \mathbf{r} \rVert^2$, with the residual
 # $$
 # \mathbf{r} = \begin{pmatrix}
-# \frac{1}{\sqrt{N_{\partial\Omega}}} f_{\mathbf{\theta}}(x_1^\partial, y_1^\partial)
+# \frac{1}{\sqrt{N_{\partial\Omega}}} f_{\boldsymbol{\theta}}(x_1^\partial, y_1^\partial)
 # \\\\ \vdots \\\\
-# \frac{1}{\sqrt{N_{\partial\Omega}}} f_{\mathbf{\theta}}(x_{N_{\partial \Omega}}^\partial, y_{N_{\partial \Omega}}^\partial)
+# \frac{1}{\sqrt{N_{\partial\Omega}}} f_{\boldsymbol{\theta}}(x_{N_{\partial \Omega}}^\partial, y_{N_{\partial \Omega}}^\partial)
 # \\\\
-# \frac{1}{\sqrt{N_\Omega}} \left( \Delta f_{\mathbf{\theta}}(x_1, y_1) + 2 \pi^2 \sin(\pi x_1) \sin(\pi y_1) \right)
+# \frac{1}{\sqrt{N_\Omega}} \left( \Delta f_{\boldsymbol{\theta}}(x_1, y_1) + 2 \pi^2 \sin(\pi x_1) \sin(\pi y_1) \right)
 # \\\\ \vdots \\\\
-# \frac{1}{\sqrt{N_\Omega}} \left( \Delta f_{\mathbf{\theta}}(x_{N_{\Omega}}, y_{N_{\Omega}}) + 2 \pi^2 \sin(\pi x_{N_{\Omega}}) \sin(\pi y_{N_{\Omega}}) \right)
+# \frac{1}{\sqrt{N_\Omega}} \left( \Delta f_{\boldsymbol{\theta}}(x_{N_{\Omega}}, y_{N_{\Omega}}) + 2 \pi^2 \sin(\pi x_{N_{\Omega}}) \sin(\pi y_{N_{\Omega}}) \right)
 # \end{pmatrix}
 # $$
 # so we can think about this problem as a standard regression task.

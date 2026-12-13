@@ -31,6 +31,7 @@ from torch import (
     log,
     matmul,
     maximum,
+    ones,
     ops,
     sigmoid,
     sin,
@@ -40,7 +41,7 @@ from torch import (
     zeros_like,
 )
 from torch.func import vmap
-from torch.nn.functional import hardtanh
+from torch.nn.functional import gelu, hardtanh
 from torch.utils._pytree import register_pytree_node
 
 from jet.utils import integer_partitions, multiplicity
@@ -773,13 +774,17 @@ def _gelu_exact_derivatives(x0: Tensor, K: int) -> dict[int, Tensor]:
     with the probabilists' Hermite polynomials ``He_0 = 1``, ``He_1 = x``,
     ``He_n = x He_{n-1} - (n-1) He_{n-2}``, the Leibniz rule on ``x Phi``
     gives ``gelu^(n) = (-1)^(n-1) phi (He_n - He_{n-2})`` for ``n >= 2``
-    (e.g. ``gelu'' = phi (2 - x^2)``).
+    (e.g. ``gelu'' = phi (2 - x^2)``). The value and ``gelu'`` come from
+    PyTorch's kernels: ``gelu_backward`` scales its first argument, here
+    ones, by ``gelu'``.
     """
-    cdf = 0.5 * (1 + erf(x0 / sqrt(2)))
-    d = {0: x0 * cdf}
+    d = {0: gelu(x0)}
     if K >= 1:
+        # An expanded scalar takes no memory; a 0-dim one fails under ``vmap``.
+        one = ones((), dtype=x0.dtype, device=x0.device).expand(x0.shape)
+        d[1] = ops.aten.gelu_backward.default(one, x0)
+    if K >= 2:
         pdf = exp(-0.5 * x0**2) / sqrt(2 * pi)
-        d[1] = cdf + x0 * pdf
         he_prev, he = 1.0, x0  # He_{n-2}, He_{n-1}
         for n in range(2, K + 1):
             he_next = x0 * he - (n - 1) * he_prev

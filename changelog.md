@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- The peak-memory test skips `matmul` on CUDA, where PyTorch takes workspace
+  memory for a matrix product since 2.15
+  ([PR](https://github.com/f-dangel/torch-jet/pull/378)).
 - A jet through exact `gelu` runs fewer operations per call, and its primal is
   exactly `gelu(x)`
   ([PR](https://github.com/f-dangel/torch-jet/pull/367)).

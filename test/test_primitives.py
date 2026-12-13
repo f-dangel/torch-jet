@@ -9,7 +9,7 @@ from itertools import product
 from operator import mul, truediv
 from typing import Any, Callable
 
-from pytest import mark, raises
+from pytest import FixtureRequest, mark, raises
 from torch import (
     Tensor,
     add,
@@ -1590,9 +1590,23 @@ PEAK_MEMORY_CASES = {
 @mark.parametrize("mode", ["standard", "collapsed", "vmapped"])
 @mark.parametrize("f, n_args, peaks", PEAK_MEMORY_CASES.values(), ids=PEAK_MEMORY_CASES)
 def test_peak_memory(
-    f: Callable, n_args: int, peaks: dict[str, Callable], mode: str, K: int, device: str
+    f: Callable,
+    n_args: int,
+    peaks: dict[str, Callable],
+    mode: str,
+    K: int,
+    device: str,
+    request: FixtureRequest,
 ):
     """The jet of ``f`` allocates exactly the tabulated bytes at its peak."""
+    if device == "cuda" and f is PEAK_MEMORY_CASES["matmul"][0]:
+        # Since PyTorch 2.15, a matrix product on CUDA takes workspace memory
+        # from PyTorch's allocator, on top of the tabulated bytes. The strict
+        # mark fails once the tabulated bytes hold again: then remove it.
+        reason = "A matrix product on CUDA takes workspace memory"
+        request.applymarker(
+            mark.xfail(raises=AssertionError, strict=True, reason=reason)
+        )
     args = tuple(rand(ROWS, COLS, device=device) for _ in range(n_args))
     assert_peak_memory(f, args, K, R, mode, peaks[mode])
 

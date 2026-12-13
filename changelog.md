@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/369)).
 - Docs: the parameter vector in the PINN example renders in bold
   ([PR](https://github.com/f-dangel/torch-jet/pull/376)).
+- The peak-memory test expects `matmul` to fail on CUDA, where PyTorch takes
+  workspace memory for a matrix product since 2.15
+  ([PR](https://github.com/f-dangel/torch-jet/pull/378)).
 - Jets of `add` and `sub` with `alpha` take fewer operations per call
   ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
 - A jet through exact `gelu` runs fewer operations per call, and its primal is

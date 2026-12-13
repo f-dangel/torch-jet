@@ -1423,7 +1423,8 @@ def test_batch_norm_running_statistics_keywords(K: int, collapsed: bool, device:
 
     def f(x, mean, var):
         stats = {"running_mean": mean.clone(), "running_var": var.clone()}
-        return batch_norm(input=x, training=True, momentum=0.3, **stats), stats
+        kwargs = {"training": True, "momentum": 0.3, "eps": 1e-2, **stats}
+        return batch_norm(input=x, **kwargs), stats
 
     config = {"f": lambda _: f, "args_fn": lambda: (rand(4, 3), rand(3), rand(3))}
     assert_jet_matches_oracle(config, K, collapsed, device)

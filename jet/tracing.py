@@ -95,7 +95,8 @@ def _batch_norm(
     centered = input - mean.view(shape)
     var = (centered**2).mean(dims)
     count = input.numel() // input.shape[1]
-    # The op's own side effect. Like the op, it leaves no reverse-mode graph.
+    # The op's own side effect. Like the op's, reverse mode inside the traced
+    # function does not differentiate it.
     with no_grad():
         running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
         unbiased = var * (count / (count - 1))

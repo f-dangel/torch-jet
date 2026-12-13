@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add rules for `aten.mv.default` (matrix-vector product) and
   `aten.dot.default` (dot product of two vectors)
   ([PR](https://github.com/f-dangel/torch-jet/pull/358)).
+- Rule for batch norm in training mode without running statistics
+  (`track_running_stats=False`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
 
 ### Fixed/Removed
 

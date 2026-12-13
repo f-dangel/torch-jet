@@ -472,7 +472,7 @@ def native_batch_norm(
     momentum: float,
     eps: float,
 ) -> tuple:
-    """Taylor-mode arithmetic for ``aten.native_batch_norm`` (eval mode).
+    """Taylor-mode arithmetic for ``aten.native_batch_norm``.
 
     Eval-mode batch norm normalizes each channel with the frozen running
     statistics, evaluated in this order:
@@ -486,31 +486,28 @@ def native_batch_norm(
     mean; ``input * scale - running_mean * scale`` would cancel them. Any of
     ``input`` / ``weight`` / ``bias`` may be a jet, a constant, or (``weight``
     / ``bias``) ``None``; any input rank (1d/2d/3d batch norm) is supported.
-    Training mode is deferred until PyTorch
-    fixes its fused ``native_batch_norm``'s incorrect higher-order autograd in
-    training (pytorch/pytorch#186256), without which a training rule cannot be
-    validated.
+    Training-mode batch norm standardizes each channel over the batch and
+    spatial dims with the input's own statistics (:func:`_standardize`). The
+    ATen op also updates the running statistics in place, which a jet does not
+    do, so training mode is supported without running statistics only.
 
     Returns:
         The ATen op's ``(output, save_mean, save_invstd)`` triple. ``save_mean``
-        / ``save_invstd`` are empty (only the forward output is consumed in a
-        Taylor-mode pass).
+        / ``save_invstd`` are empty in eval mode and the per-channel batch mean
+        and inverse standard deviation in training mode, like the op's.
 
     Raises:
-        NotImplementedError: In training mode, or in eval mode without running
-            statistics (the batch-statistic path, not the affine eval map).
+        NotImplementedError: In training mode with running statistics, or in
+            eval mode without them.
     """
-    if training:
+    if training and (running_mean is not None or running_var is not None):
         raise NotImplementedError(
-            "Taylor-mode native_batch_norm supports eval mode only. Training mode "
-            "is deferred until PyTorch fixes the fused op's incorrect higher-order "
-            "autograd in training (pytorch/pytorch#186256)."
+            "Taylor-mode native_batch_norm does not update running statistics. "
+            "Training mode is supported without them (track_running_stats=False)."
         )
-    if running_mean is None or running_var is None:
+    if not training and (running_mean is None or running_var is None):
         raise NotImplementedError(
-            "Taylor-mode native_batch_norm requires running statistics in eval "
-            "mode; missing running_mean/running_var falls back to batch "
-            "statistics, which is not yet implemented."
+            "Taylor-mode native_batch_norm requires running statistics in eval mode."
         )
 
     sub = _rule(ops.aten.sub.Tensor)
@@ -520,6 +517,10 @@ def native_batch_norm(
     primal = _primal(input)
     # ``(1, C, 1, ...)``: broadcasts a per-channel tensor over batch and space
     shape = (1, primal.shape[1], *(1,) * (primal.ndim - 2))
+    if training:
+        out, mean, rstd = _standardize(input, [0, *range(2, primal.ndim)], eps)
+        weight, bias = (p if p is None else view(p, shape) for p in (weight, bias))
+        return _affine(out, weight, bias), view(mean, (-1,)), view(rstd, (-1,))
     rstd = view((running_var + eps).rsqrt(), shape)
     scale = rstd if weight is None else mul(view(weight, shape), rstd)
     shift = None if bias is None else view(bias, shape)
@@ -612,6 +613,8 @@ def cudnn_batch_norm(
         last three are empty (only the forward output is consumed), with the
         byte-typed ``reserve`` of the ATen op.
     """
+    if training:
+        raise NotImplementedError("Taylor-mode cudnn_batch_norm: eval mode only.")
     out, empty, _ = native_batch_norm(
         input,
         weight,

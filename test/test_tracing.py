@@ -21,7 +21,6 @@ from torch import Tensor, arange, matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functional_call, functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import BatchNorm1d, Embedding, Linear
-from torch.nn.functional import instance_norm
 from torch.testing import assert_close
 
 from jet import jet
@@ -64,7 +63,7 @@ def test_capture_graph_replaces_view():
 
 
 _BATCH_NORM, _EMBEDDING = BatchNorm1d(3, momentum=None), Embedding(5, 3, max_norm=0.5)
-_INDICES = arange(2)
+_INDICES, _BUFFER = arange(2), zeros(2, 3)
 
 
 def _counter_closed_over(stat: Tensor, x: Tensor) -> tuple[Tensor, dict]:
@@ -77,19 +76,27 @@ _WRITES = {
     "argument": (lambda x: x.mul_(2), (rand(3),)),
     "batch_norm_counter": (_counter_closed_over, (rand(3), rand(4, 3))),
     "embedding_max_norm": (lambda x: x * _EMBEDDING(_INDICES), (rand(3),)),
-    "instance_norm_statistics": (
-        lambda x, stat: instance_norm(x, stat.clone(), stat.clone()),
-        (rand(4, 3, 5), rand(3)),
-    ),
+    "view_of_closed_over": (lambda x: x * _BUFFER.unbind()[0].add_(1), (rand(3),)),
 }
 
 
 @mark.parametrize("f, mock_args", _WRITES.values(), ids=_WRITES)
 def test_jet_refuses_writes(f, mock_args):
-    """A write that the tracer leaves in place must raise, but only in a jet."""
+    """A write into an argument or a closed-over tensor raises, but only in a jet."""
     with raises(NotImplementedError, match="keeps the in-place op"):
         jet(f, mock_args)
     capture_graph(f, mock_args)
+
+
+def test_jet_keeps_writes_into_new_tensors():
+    """A write into a tensor that the function creates itself does not raise."""
+    c = rand(3)
+
+    def f(x: Tensor) -> Tensor:
+        return x * c.clone().add_(1)
+
+    (x,) = make_jet_args((rand(3),), K=2)
+    assert_close(jet(f, (x[0],))(x), tuple(f(xk) for xk in x))
 
 
 def test_capture_graph_rejects_non_tuple_mock_args():

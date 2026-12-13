@@ -1,12 +1,13 @@
 """Utility functions for capturing compute graphs in PyTorch."""
 
 from functools import partial
-from typing import Any, Callable
+from operator import getitem
+from typing import Any, Callable, Iterator
 from warnings import warn
 
-from torch import Tensor, ops
+from torch import FunctionSchema, Tensor, ops
 from torch.func import functionalize
-from torch.fx import GraphModule
+from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
 
@@ -285,23 +286,70 @@ def _replace_ops(mod: GraphModule) -> None:
 
 
 def _assert_functional(mod: GraphModule) -> None:
-    """Refuse a graph in which an in-place op is left.
+    """Refuse a graph that writes into a tensor from outside of it.
 
-    The tracer turns writes into values of the graph. One that it leaves, e.g.
-    into a tensor that the function closes over, would run on each call of a jet
-    and would not be differentiated.
+    The tracer turns writes into values of the graph. One that it leaves in an
+    argument or in a tensor that the function closes over would run on each call
+    of a jet and would not be differentiated. A write into a tensor that the
+    graph creates itself is harmless.
 
     Args:
         mod: The graph module to check.
 
     Raises:
-        NotImplementedError: If the schema of a node's op is mutable.
+        NotImplementedError: If an op writes into a tensor from outside the graph.
     """
     for node in mod.graph.nodes:
-        if getattr(getattr(node.target, "_schema", None), "is_mutable", False):
-            raise NotImplementedError(
-                f"The trace keeps the in-place op {node.target}, which a jet does "
-                "not run. If the function writes into an argument or into a tensor "
-                "it closes over, pass that tensor as an argument, clone it, write "
-                "into the clone, and return it."
-            )
+        schema = getattr(node.target, "_schema", None)
+        if schema is None or not schema.is_mutable:
+            continue
+        for arg, value in _schema_args(schema, node):
+            if arg.alias_info and arg.alias_info.is_write and not _fresh(value):
+                raise NotImplementedError(
+                    f"The trace keeps the in-place op {node.target}. It writes into "
+                    "an argument or into a tensor that the function closes over, "
+                    "which a jet would not differentiate. Clone the tensor inside "
+                    "the function, write into the clone, and return it if needed."
+                )
+
+
+def _schema_args(schema: FunctionSchema, node: Node) -> Iterator[tuple[Any, Any]]:
+    """Pair the arguments of an op's schema with the values a node passes.
+
+    Args:
+        schema: The schema of the node's op.
+        node: The node that calls the op.
+
+    Yields:
+        The schema's argument and the node's value for it, if the node passes one.
+    """
+    for i, arg in enumerate(schema.arguments):
+        if i < len(node.args):
+            yield arg, node.args[i]
+        elif arg.name in node.kwargs:
+            yield arg, node.kwargs[arg.name]
+
+
+def _fresh(node: Any) -> bool:
+    """Whether the graph itself created the memory behind a node's output.
+
+    Follows views and in-place ops back to the op that allocated the memory.
+
+    Args:
+        node: The value to check, usually a node.
+
+    Returns:
+        ``False`` if the memory belongs to an argument or a closed-over tensor,
+        or if this cannot be decided.
+    """
+    while isinstance(node, Node) and node.op == "call_function":
+        if node.target is getitem:
+            node = node.args[0]
+            continue
+        schema = getattr(node.target, "_schema", None)
+        if schema is None:
+            return False
+        if not any(ret.alias_info for ret in schema.returns):
+            return True
+        node = next(v for arg, v in _schema_args(schema, node) if arg.alias_info)
+    return False

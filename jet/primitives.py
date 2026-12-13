@@ -783,7 +783,8 @@ def _gelu_exact_derivatives(x0: Tensor, K: int) -> dict[int, Tensor]:
     """
     d = {0: gelu(x0)}
     if K >= 1:
-        # An expanded scalar takes no memory; a 0-dim one fails under ``vmap``.
+        # An expanded scalar takes no memory; a 0-dim one fails under ``vmap``
+        # (https://github.com/pytorch/pytorch/issues/209428).
         one = ones((), dtype=x0.dtype, device=x0.device).expand(x0.shape)
         d[1] = ops.aten.gelu_backward.default(one, x0)
     if K >= 2:

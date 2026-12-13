@@ -349,7 +349,12 @@ def _fresh(node: Any) -> bool:
         schema = getattr(node.target, "_schema", None)
         if schema is None:
             return False
-        if not any(ret.alias_info for ret in schema.returns):
+        # ``unsafe_chunk`` and its relatives return views without saying so.
+        if (
+            not any(r.alias_info for r in schema.returns)
+            and "unsafe" not in schema.name
+        ):
             return True
-        node = next(v for arg, v in _schema_args(schema, node) if arg.alias_info)
+        aliased = (v for arg, v in _schema_args(schema, node) if arg.alias_info)
+        node = next(aliased, next(iter(node.args), None))
     return False

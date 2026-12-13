@@ -77,6 +77,7 @@ _WRITES = {
     "batch_norm_counter": (_counter_closed_over, (rand(3), rand(4, 3))),
     "embedding_max_norm": (lambda x: x * _EMBEDDING(_INDICES), (rand(3),)),
     "view_of_closed_over": (lambda x: x * _BUFFER.unbind()[0].add_(1), (rand(3),)),
+    "unsafe_view": (lambda x: x * _BUFFER.unsafe_chunk(2)[0].add_(1), (rand(3),)),
 }
 
 

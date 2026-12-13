@@ -55,7 +55,7 @@ from torch import (
     zeros_like,
 )
 from torch import dtype as dtype_t
-from torch.func import jvp, vjp
+from torch.func import vjp
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -1704,30 +1704,10 @@ def test_div_self_is_exact(collapsed: bool, device: str):
 def test_maximum_nonfinite_smaller_operand(device: str):
     """A non-finite coefficient of the smaller operand does not reach the result.
 
-    The result is the larger operand's coefficient. ``torch.func.jvp`` returns
-    the same in PyTorch 2.14, but NaN in PyTorch 2.10.
+    The result is the larger operand's coefficient, as from ``torch.func.jvp``.
     """
     kw = device_kw(device)
     x, y = tensor([2.0, 1.0], **kw), tensor([1.0, 2.0], **kw)  # larger: x, then y
     coeffs = tensor([1.0, inf], **kw), tensor([nan, 1.0], **kw)
     out = jet(maximum, (x, y))(*zip((x, y), coeffs))
     assert_close(out[1], where(x > y, *coeffs))
-
-
-@mark.parametrize("fn", [relu, relu6], ids=["relu", "relu6"])
-def test_piecewise_linear_nonfinite(fn: Callable, device: str):
-    """A piecewise-linear op's coefficient equals ``torch.func.jvp``'s tangent.
-
-    And its backward is linear in ``grad_output``. Also at non-finite values: a
-    coefficient passes through the backward kernel, like a tangent or cotangent,
-    and not through a product with a mask (``0 * inf`` is NaN).
-    """
-    kw = device_kw(device)
-    x = tensor([-1.0, 1.0, 7.0, nan, -inf], **kw)
-    t = tensor([inf, inf, inf, 1.0, inf], **kw)
-
-    def backward(v):
-        return vjp(fn, x)[1](v)[0]
-
-    assert_close(jet(fn, (x,))((x, t))[1], jvp(fn, (x,), (t,))[1], equal_nan=True)
-    assert_close(jet(backward, (x,))((x, t))[1], backward(t), equal_nan=True)

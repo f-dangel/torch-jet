@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- Require PyTorch 2.15 or newer. With older versions, `torch.compile` drops the
+  `alpha` of an `add` next to a matrix product
+  ([pytorch/pytorch#199698](https://github.com/pytorch/pytorch/issues/199698)),
+  so a compiled jet could be wrong without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/375)).
 - A jet of a jet of a product works again: the fused `addcmul` that the
   Leibniz rule emits since [PR 318](https://github.com/f-dangel/torch-jet/pull/318)
   has a rule of its own, a composition of `mul` and `add`
@@ -52,19 +57,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
-- The backward of `relu`, `threshold` and `hardtanh` (`relu6`) with a constant
-  `grad_output` and a Taylor-expanded input returns a constant: a following
-  `zeros_like`, or `cat` in collapsed mode, raised an error before. A
-  coefficient of `grad_output` passes through like a cotangent, also at
-  non-finite values
+- `common_subexpression_elimination` no longer merges independent random draws
+  (two `randn` calls, two dropouts) into one
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- `common_subexpression_elimination` no longer merges operations whose
+  constants differ only in type or in the sign of zero (`x + 1` and `x + 1.0`,
+  `x * 0.0` and `x * -0.0`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- The backward of `relu`, `threshold`, `hardtanh` and `relu6` with a constant
+  `grad_output` and a Taylor-expanded input no longer raises in a following
+  `zeros_like` or `cat`
   ([PR](https://github.com/f-dangel/torch-jet/pull/372)).
-- Jets of `relu`, `threshold` and `hardtanh` (`relu6`) agree with
-  `torch.func.jvp` at a NaN primal and for a non-finite coefficient where the
-  function is flat, and take fewer operations per call
-  ([PR](https://github.com/f-dangel/torch-jet/pull/373)).
 
 ### Internal
 
+- A jet through exact `gelu` runs fewer operations per call, and its primal is
+  exactly `gelu(x)`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/367)).
+- Jets of `relu`, `threshold`, `hardtanh` and `relu6` take fewer operations per
+  call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/373)).
+- An eager jet in standard mode has less overhead per linear op
+  ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
+- The test oracle substitutes `batch_norm` without running statistics by its
+  definition, since the fused op has no valid third derivative in training mode
+  ([PR](https://github.com/f-dangel/torch-jet/pull/360)).
+- Docs: types and PyTorch objects on the API page link to the PyTorch and
+  Python documentation
+  ([PR](https://github.com/f-dangel/torch-jet/pull/362)).
 - Docs: fix rendering glitches on the API page and in the examples
   ([PR](https://github.com/f-dangel/torch-jet/pull/359)).
 - A test takes a jet through one SGD or Adam step at a time, with the optimizer

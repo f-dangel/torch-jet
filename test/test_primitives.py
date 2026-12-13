@@ -9,13 +9,14 @@ from itertools import product
 from operator import mul, truediv
 from typing import Any, Callable
 
-from pytest import mark, raises
+from pytest import FixtureRequest, mark, raises
 from torch import (
+    Tensor,
+    add,
     addcmul,
     addmm,
     bfloat16,
     cat,
-    clone,
     cos,
     detach,
     eq,
@@ -50,14 +51,15 @@ from torch import (
     sin,
     sqrt,
     stack,
+    sub,
     tanh,
     tensor,
+    uint8,
     where,
     zeros_like,
 )
 from torch import dtype as dtype_t
-from torch.func import functional_call
-from torch.nn import BatchNorm1d, BatchNorm2d, BatchNorm3d
+from torch.func import vjp
 from torch.nn.functional import (
     adaptive_avg_pool2d,
     avg_pool2d,
@@ -84,7 +86,6 @@ from torch.nn.functional import (
     threshold,
 )
 from torch.testing import assert_close
-from torch.utils._pytree import tree_map
 
 from jet import compositions, jet, primitives
 from jet.compositions import native_batch_norm
@@ -770,6 +771,28 @@ def _sdpa_case(
     return {"id": cid, "f": build, "args_fn": partial(rand_jet_args, jets, shapes)}
 
 
+def _vjp_one_jet_case(fn: Callable, jets: str) -> dict[str, Any]:
+    """``cat`` of the jet operand and the VJP of ``fn`` at ``x`` with cotangent ``v``.
+
+    ``jets`` marks which of ``x`` / ``v`` is the jet, the other is a frozen
+    constant drawn under ``manual_seed(3)``. For ``"JC"``, the backward of a
+    piecewise-linear ``fn`` is a constant, which ``cat`` joins with a jet.
+    """
+
+    def build(device):
+        manual_seed(3)
+        consts = [randn(4, **device_kw(device)) for _ in jets]
+
+        def f(arg):
+            x, v = pick_operands((arg,), jets, consts)
+            return cat([vjp(fn, x)[1](v)[0], arg])
+
+        return f
+
+    cid = f"{fn.__name__}_vjp_{jets}"
+    return {"id": cid, "f": build, "args_fn": lambda: (randn(4),)}
+
+
 def _mha_sdpa(x):
     """``nn.MultiheadAttention``'s attention block, ``(L, B, H*E)`` in, ``(L*B, H*E)`` out.
 
@@ -805,6 +828,8 @@ PRIMITIVE_CASES = [
         "f": _stateless(lambda x: threshold(x, 0.1, -2.0)),
         "args_fn": lambda: (randn(3, 4),),
     },
+    # ---- Backward of a piecewise-linear op with one constant operand ---------
+    *(_vjp_one_jet_case(fn, jets) for fn in (relu, relu6) for jets in ("JC", "CJ")),
     # The kinks themselves: autograd's convention there (slope ``0`` at both
     # for hardsigmoid, ``0`` at ``-3`` and ``1`` at ``3`` for hardswish) must
     # hold on every device.
@@ -1365,73 +1390,17 @@ def test_primitive(config: dict[str, Any], K: int, collapsed: bool, device: str)
     assert_jet_matches_oracle(config, K, collapsed, device)
 
 
-@mark.parametrize("affine", [True, False], ids=["affine", "no_affine"])
-@mark.parametrize("shape", [(4, 3), (4, 3, 5), (4, 3, 5, 5), (4, 3, 2, 2, 2)], ids=str)
-def test_batch_norm_running_statistics(
-    shape: tuple, affine: bool, K: int, collapsed: bool, device: str
-):
-    """Training-mode batch norm with its state passed in and returned matches the oracle.
-
-    The state holds every buffer, the step counter included, and the affine
-    parameters. The module itself stays untouched.
-    """
-    norm = {2: BatchNorm1d, 3: BatchNorm1d, 4: BatchNorm2d, 5: BatchNorm3d}[len(shape)]
-    module = norm(shape[1], affine=affine)
-    before = tree_map(clone, module.state_dict())
-
-    def f(state, x):
-        state = tree_map(clone, state)
-        return functional_call(module, state, (x,)), state
-
-    state = lambda: {name: rand(t.shape) for name, t in before.items()}  # noqa: E731
-    config = {"f": lambda _: f, "args_fn": lambda: (state(), rand(*shape))}
-    assert_jet_matches_oracle(config, K, collapsed, device)
-    assert_close(module.state_dict(), before)
-
-
-def test_batch_norm_running_statistics_keywords(K: int, collapsed: bool, device: str):
-    """``F.batch_norm`` called with keyword arguments is written out as well."""
-
-    def f(x, mean, var):
-        stats = {"running_mean": mean.clone(), "running_var": var.clone()}
-        return batch_norm(input=x, training=True, momentum=0.3, **stats), stats
-
-    config = {"f": lambda _: f, "args_fn": lambda: (rand(4, 3), rand(3), rand(3))}
-    assert_jet_matches_oracle(config, K, collapsed, device)
-
-
-def test_batch_norm_closed_over_buffers_raises():
-    """Training-mode batch norm on buffers that are not traced must raise clearly."""
-    with raises(NotImplementedError, match="pass the buffers as an argument"):
-        jet(BatchNorm1d(3), (rand(4, 3),))
-
-
-def test_batch_norm_momentum_none_raises():
-    """Training-mode batch norm with a cumulative average must raise clearly."""
-    module = BatchNorm1d(3, momentum=None)
-
-    def f(state, x):
-        state = tree_map(clone, state)
-        return functional_call(module, state, (x,)), state
-
-    with raises(NotImplementedError, match="momentum=None"):
-        jet(f, (module.state_dict(), rand(4, 3)))
-
-
 def test_batch_norm_training_raises(collapsed: bool, device: str):
-    """A fused op in training mode with running statistics must raise clearly.
+    """Training-mode batch norm with running statistics must raise clearly.
 
-    The rule would not update them, as the op does in place. Called directly,
-    the op is not written out, as it is in ``F.batch_norm``.
+    The rule would not update them, as the op does in place.
     """
     manual_seed(0)
     kw = device_kw(device)
     x, running_mean, running_var = rand(4, 3, 5, 5, **kw), rand(3, **kw), rand(3, **kw)
 
     def f(x):
-        # no weight and bias, training mode, default ``momentum`` and ``eps``
-        args = (None, None, running_mean, running_var, True, 0.1, 1e-5, True)
-        return ops.aten.batch_norm(x, *args)
+        return batch_norm(x, running_mean, running_var, training=True)
 
     jet_args = make_jet_args((x,), 2, collapsed=collapsed)
     with raises(NotImplementedError, match="does not update running statistics"):
@@ -1624,9 +1593,23 @@ PEAK_MEMORY_CASES = {
 @mark.parametrize("mode", ["standard", "collapsed", "vmapped"])
 @mark.parametrize("f, n_args, peaks", PEAK_MEMORY_CASES.values(), ids=PEAK_MEMORY_CASES)
 def test_peak_memory(
-    f: Callable, n_args: int, peaks: dict[str, Callable], mode: str, K: int, device: str
+    f: Callable,
+    n_args: int,
+    peaks: dict[str, Callable],
+    mode: str,
+    K: int,
+    device: str,
+    request: FixtureRequest,
 ):
     """The jet of ``f`` allocates exactly the tabulated bytes at its peak."""
+    if device == "cuda" and f is PEAK_MEMORY_CASES["matmul"][0]:
+        # Since PyTorch 2.15, a matrix product on CUDA takes workspace memory
+        # from PyTorch's allocator, on top of the tabulated bytes. The strict
+        # mark fails once the tabulated bytes hold again: then remove it.
+        reason = "A matrix product on CUDA takes workspace memory"
+        request.applymarker(
+            mark.xfail(raises=AssertionError, strict=True, reason=reason)
+        )
     args = tuple(rand(ROWS, COLS, device=device) for _ in range(n_args))
     assert_peak_memory(f, args, K, R, mode, peaks[mode])
 
@@ -1739,11 +1722,23 @@ def test_div_self_is_exact(collapsed: bool, device: str):
     assert 1e-3 > composed[K].abs().max() > 0
 
 
+@mark.parametrize("op", [add, sub], ids=["add", "sub"])
+def test_alpha_times_uint8_constant(op: Callable, collapsed: bool, device: str):
+    """``alpha`` times a ``uint8`` constant does not wrap around."""
+    x = rand(4, **device_kw(device))
+    constant = tensor([1, 2, 3, 200], dtype=uint8, device=device)
+
+    def f(x: Tensor) -> Tensor:
+        return op(x, constant, alpha=-3)
+
+    out = jet(f, (x,), collapsed=collapsed)(*make_jet_args((x,), 2, collapsed))
+    assert_close(out[0], f(x))
+
+
 def test_maximum_nonfinite_smaller_operand(device: str):
     """A non-finite coefficient of the smaller operand does not reach the result.
 
-    The result is the larger operand's coefficient. ``torch.func.jvp`` returns
-    the same in PyTorch 2.14, but NaN in PyTorch 2.10.
+    The result is the larger operand's coefficient, as from ``torch.func.jvp``.
     """
     kw = device_kw(device)
     x, y = tensor([2.0, 1.0], **kw), tensor([1.0, 2.0], **kw)  # larger: x, then y

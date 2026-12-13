@@ -4,13 +4,10 @@ from functools import partial
 from typing import Any, Callable
 from warnings import warn
 
-from torch import Tensor, no_grad, ops
+from torch import Tensor, ops
 from torch.func import functionalize
 from torch.fx import GraphModule
 from torch.fx.experimental.proxy_tensor import make_fx
-from torch.fx.experimental.symbolic_shapes import GuardOnDataDependentSymNode
-from torch.nn.functional import batch_norm
-from torch.overrides import TorchFunctionMode
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
 
 from jet.utils import PyTree
@@ -74,67 +71,15 @@ _make_fx = partial(
 )
 
 
-def _batch_norm(
-    input: Tensor,
-    running_mean: Tensor | None,
-    running_var: Tensor | None,
-    weight: Tensor | None = None,
-    bias: Tensor | None = None,
-    training: bool = False,
-    momentum: float = 0.1,
-    eps: float = 1e-5,
-) -> Tensor:
-    """``F.batch_norm``, written out where it writes running statistics in place.
-
-    A trace of the fused op in training mode does not show these writes.
-
-    Raises:
-        NotImplementedError: If a running statistic is not a tensor of the
-            traced function, e.g. a buffer of a module that is called directly.
-    """
-    if not training or running_mean is None or running_var is None:
-        stats = (running_mean, running_var)
-        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
-    dims, shape = [0, *range(2, input.ndim)], (1, -1, *(1,) * (input.ndim - 2))
-    mean = input.mean(dims)
-    centered = input - mean.view(shape)
-    var = (centered**2).mean(dims)
-    count = input.numel() // input.shape[1]
-    try:
-        # The op's own side effect. Like the op, it leaves no reverse-mode graph.
-        with no_grad():
-            running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
-            unbiased = var * (count / (count - 1))
-            running_var.copy_((1 - momentum) * running_var + momentum * unbiased)
-    except RuntimeError as e:
-        if "non-functional tensor" not in str(e):
-            raise
-        raise NotImplementedError(
-            "Batch norm in training mode writes its running statistics, which must "
-            "be tensors of the traced function: pass the buffers as an argument, "
-            "clone them, use torch.func.functional_call, and return them."
-        ) from e
-    out = centered * (var + eps).rsqrt().view(shape)
-    out = out if weight is None else out * weight.view(shape)
-    return out if bias is None else out + bias.view(shape)
-
-
-class _WriteOut(TorchFunctionMode):
-    """Replace ``F.batch_norm`` by :func:`_batch_norm` while a function is traced."""
-
-    def __torch_function__(self, func, types, args=(), kwargs=None):
-        """Dispatch ``func``, swapping ``F.batch_norm`` for :func:`_batch_norm`."""
-        return (_batch_norm if func is batch_norm else func)(*args, **(kwargs or {}))
-
-
 def capture_graph(
     f: Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]],
     mock_args: tuple[PyTree[Tensor], ...],
 ) -> tuple[GraphModule, TreeSpec]:
-    """Capture the compute graph of ``f`` as a ``GraphModule``.
+    """Capture the compute graph of ``f`` as a [`GraphModule`][torch.fx.GraphModule].
 
-    The returned ``GraphModule``'s ``forward`` takes the flat tensor leaves
-    of ``mock_args`` as positional arguments -- ``make_fx`` cannot trace
+    The returned [`GraphModule`][torch.fx.GraphModule]'s ``forward`` takes the flat
+    tensor leaves of ``mock_args`` as positional arguments —
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx] cannot trace
     through pytree containers, so ``mock_args`` is flattened and ``f`` is
     traced over those flat leaves. To call the captured graph with ``f``'s
     original pytree shape, use the second return value, ``in_spec``, to
@@ -145,35 +90,36 @@ def capture_graph(
     out = mod(*in_spec.flatten_up_to(args))
     ```
 
-    Output structure is passed through unchanged -- whatever ``f`` returns
-    (single tensor, tuple, dict, arbitrary pytree), ``make_fx``'s pytree
-    codegen reconstructs on each call.
+    Output structure is passed through unchanged — whatever ``f`` returns
+    (single tensor, tuple, dict, arbitrary pytree),
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx]'s pytree codegen
+    reconstructs on each call.
 
     Two small passes clean up the traced graph: in-place ops are replaced by
     their out-of-place equivalents, and ``aten.view`` by ``aten.reshape``.
-    ``make_fx`` bakes the trace-time strides into every ``view``; a compiler
-    (e.g. inductor) may lay out an upstream tensor differently and then refuse
-    the ``view``, whereas ``reshape`` views where it can and copies otherwise.
+    [`make_fx`][torch.fx.experimental.proxy_tensor.make_fx] bakes the trace-time
+    strides into every ``view``; a compiler (e.g. inductor) may lay out an
+    upstream tensor differently and then refuse the ``view``, whereas
+    ``reshape`` views where it can and copies otherwise.
 
     Args:
-        f: Callable to trace (plain function, ``nn.Module``, ``GraphModule``,
-            etc.). May accept pytrees of tensors as positional args.
+        f: Callable to trace (plain function, [`nn.Module`][torch.nn.Module],
+            [`GraphModule`][torch.fx.GraphModule], etc.). May accept pytrees of
+            tensors as positional args.
         mock_args: Mock inputs (pytrees of tensors) matching ``f``'s positional
             args, provided as a tuple. Only shapes and dtypes matter, so the
             same tensor may be passed for several arguments.
 
     Returns:
-        A pair ``(mod, in_spec)`` where ``mod`` is a ``GraphModule`` whose
-        forward takes the flat tensor leaves of ``mock_args``, and
-        ``in_spec`` is the ``TreeSpec`` of ``mock_args``. Use
-        ``in_spec.flatten_up_to(args)`` to obtain the flat leaves in the
-        order ``mod`` expects.
+        A pair ``(mod, in_spec)`` where ``mod`` is a
+        [`GraphModule`][torch.fx.GraphModule] whose forward takes the flat
+        tensor leaves of ``mock_args``, and ``in_spec`` is the ``TreeSpec`` of
+        ``mock_args``. Use ``in_spec.flatten_up_to(args)`` to obtain the flat
+        leaves in the order ``mod`` expects.
 
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
-        NotImplementedError: If ``f`` turns a tensor that depends on its
-            arguments into a Python number, or if the trace keeps an in-place op.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -192,19 +138,10 @@ def capture_graph(
     flat_mocks, in_spec = tree_flatten(mock_args)
 
     def flat_f(*flat_tensors: Tensor) -> PyTree[Tensor]:
-        with _WriteOut():
-            return f(*tree_unflatten(list(flat_tensors), in_spec))
+        return f(*tree_unflatten(list(flat_tensors), in_spec))
 
-    try:
-        mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
-    except GuardOnDataDependentSymNode as e:
-        raise NotImplementedError(
-            "The function turns a tensor that depends on its arguments into a "
-            "Python number, which a trace cannot follow. Batch norm in training "
-            "mode with momentum=None does (1 / num_batches_tracked)."
-        ) from e
+    mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
     _replace_ops(mod)
-    _assert_functional(mod)
     mod.graph.eliminate_dead_code()
     mod.recompile()
     return mod, in_spec
@@ -216,18 +153,18 @@ def freeze(
 ) -> Callable[[*tuple[PyTree[Tensor], ...]], PyTree[Tensor]]:
     """Trace ``f`` once on ``args`` and return a callable on the same pytree.
 
-    The callable returned by :func:`jet.jet` interprets the captured graph of
+    The callable returned by [`jet.jet`][jet.jet] interprets the captured graph of
     ``f`` node by node at call time, so the Taylor order, the number of
     directions, and the leaf shapes may change between calls. Dynamo cannot
-    trace that interpreter, so ``torch.compile`` does not work on it. This
-    helper captures the graph of the jet computation for one fixed set of
+    trace that interpreter, so [`torch.compile`][torch.compile] does not work on it.
+    This helper captures the graph of the jet computation for one fixed set of
     arguments and wraps it in a callable that takes the same pytree, which
-    ``torch.compile`` handles.
+    [`torch.compile`][torch.compile] handles.
 
     Everything is fixed at trace time: the pytree structure of ``args`` (for
     jet arguments: the order ``K``, the direction count ``R``, and collapsed
     or not), and every leaf's shape, dtype, and device. A ``None`` leaf (a
-    jet's symbolic-zero coefficient, see :func:`jet.jet`) must be ``None`` at
+    jet's symbolic-zero coefficient, see [`jet.jet`][jet.jet]) must be ``None`` at
     call time too. Calling the frozen function with different arguments
     raises. The plain jet callable stays flexible.
 
@@ -351,8 +288,8 @@ def _assert_functional(mod: GraphModule) -> None:
     """Refuse a graph in which an in-place op is left.
 
     The tracer turns writes into values of the graph. One that it leaves, e.g.
-    into a tensor that the function closes over, would run on each call and would
-    not be differentiated.
+    into a tensor that the function closes over, would run on each call of a jet
+    and would not be differentiated.
 
     Args:
         mod: The graph module to check.

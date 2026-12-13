@@ -85,10 +85,11 @@ _WRITES = {
 
 
 @mark.parametrize("f, mock_args", _WRITES.values(), ids=_WRITES)
-def test_capture_graph_refuses_writes(f, mock_args):
-    """A write that the tracer leaves in place must raise."""
+def test_jet_refuses_writes(f, mock_args):
+    """A write that the tracer leaves in place must raise, but only in a jet."""
     with raises(NotImplementedError, match="keeps the in-place op"):
-        capture_graph(f, mock_args)
+        jet(f, mock_args)
+    capture_graph(f, mock_args)
 
 
 def test_capture_graph_rejects_non_tuple_mock_args():

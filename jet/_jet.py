@@ -10,7 +10,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.utils._pytree import tree_flatten, tree_map, tree_unflatten
 
 from jet.jet_interpreter import JetInterpreter
-from jet.tracing import capture_graph
+from jet.tracing import _assert_functional, capture_graph
 from jet.utils import Jet, PyTree, _is_jet_leaf
 from jet.validation import validate_input_jet
 
@@ -26,8 +26,9 @@ def jet(
     per call from the number of coefficients in the input jet tuples. The
     ``collapsed`` flag selects between two propagation regimes (the
     coefficient shape contract for each mode is given below); to freeze the
-    order into an FX ``GraphModule`` (e.g. for graph passes like CSE), apply
-    :func:`capture_graph` to the returned callable yourself.
+    order into an FX [`GraphModule`][torch.fx.GraphModule] (e.g. for graph passes
+    like CSE), apply [`capture_graph`][jet.capture_graph] to the returned callable
+    yourself.
 
     - **standard mode** (``collapsed=False``): every coefficient ``c_k`` has
       the primal's shape ``S``.
@@ -62,6 +63,10 @@ def jet(
         output structure with each tensor leaf replaced by
         ``(f_0, f_1, ..., f_K)``.
 
+    Raises:
+        NotImplementedError: If the trace of ``f`` keeps an in-place op, e.g. a
+            write into a tensor that ``f`` closes over.
+
     Examples:
         **Single-input**
 
@@ -94,6 +99,7 @@ def jet(
     # MPS the math backend is itself one kernel, which has a rule.
     with sdpa_kernel(SDPBackend.MATH):
         mod, _ = capture_graph(f, mock_args)
+    _assert_functional(mod)
     interp = JetInterpreter(mod, collapsed=collapsed)
 
     def transformed(*args: PyTree[Jet]) -> PyTree[Jet]:

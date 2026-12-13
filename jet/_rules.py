@@ -29,7 +29,6 @@ RULES: dict[Callable, Rule] = {
     ops.aten.tanh.default: _defelementwise(primitives._tanh_derivatives),
     ops.aten.sigmoid.default: _defelementwise(primitives._sigmoid_derivatives),
     ops.aten.erf.default: _defelementwise(primitives._erf_derivatives),
-    ops.aten.relu.default: _defelementwise(primitives._relu_derivatives),
     ops.aten.exp.default: _defelementwise(primitives._exp_derivatives),
     ops.aten.log.default: _defelementwise(primitives._log_derivatives),
     ops.aten.rsqrt.default: _defelementwise(primitives._rsqrt_derivatives),
@@ -39,10 +38,11 @@ RULES: dict[Callable, Rule] = {
     # Power (also elementwise, but the exponent is a call-time arg, so it carries
     # its own rule rather than registering through ``_defelementwise``).
     ops.aten.pow.Tensor_Scalar: primitives.jet_pow,
-    # Hardtanh likewise takes its clamp bounds at call time (``relu6`` lowers
-    # to ``hardtanh(x, 0, 6)``).
+    # Piecewise-linear activations: ``relu6`` lowers to ``hardtanh(x, 0, 6)``,
+    # ``relu(x)`` is ``threshold(x, 0, 0)``.
     ops.aten.hardtanh.default: primitives.jet_hardtanh,
     ops.aten.threshold.default: primitives.jet_threshold,
+    ops.aten.relu.default: partial(primitives.jet_threshold, threshold=0.0, value=0.0),
     # Hardsigmoid's bounds are fixed, so it is an ordinary elementwise table.
     ops.aten.hardsigmoid.default: _defelementwise(primitives._hardsigmoid_derivatives),
     # Arithmetic and other primitives

@@ -66,8 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
 - The backward of `relu`, `threshold`, `hardtanh` and `relu6` with a constant
   `grad_output` and a Taylor-expanded input no longer raises in a following
-  `zeros_like` or `cat`, and it treats a non-finite coefficient of
-  `grad_output` like PyTorch treats a non-finite `grad_output`
+  `zeros_like` or `cat`
   ([PR](https://github.com/f-dangel/torch-jet/pull/372)).
 
 ### Internal

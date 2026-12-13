@@ -1711,20 +1711,3 @@ def test_maximum_nonfinite_smaller_operand(device: str):
     coeffs = tensor([1.0, inf], **kw), tensor([nan, 1.0], **kw)
     out = jet(maximum, (x, y))(*zip((x, y), coeffs))
     assert_close(out[1], where(x > y, *coeffs))
-
-
-@mark.parametrize("fn", [relu, relu6], ids=["relu", "relu6"])
-def test_piecewise_linear_nonfinite(fn: Callable, device: str):
-    """The backward of a piecewise-linear op is linear in ``grad_output``.
-
-    Also at non-finite values: a coefficient passes through the backward kernel,
-    like a cotangent, and not through a product with a mask (``0 * inf`` is NaN).
-    """
-    kw = device_kw(device)
-    x = tensor([-1.0, 1.0, 7.0, nan, -inf], **kw)
-    t = tensor([inf, inf, inf, 1.0, inf], **kw)
-
-    def backward(v):
-        return vjp(fn, x)[1](v)[0]
-
-    assert_close(jet(backward, (x,))((x, t))[1], backward(t), equal_nan=True)

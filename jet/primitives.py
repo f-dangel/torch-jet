@@ -424,11 +424,12 @@ def _leibniz(
             if reduced:
                 term_j = term_j.sum(0)
             # Scale after the reduction, so the scaled copy is never R-sized, and
-            # skip the multiply when the binomial factor is 1 (most terms, all
-            # but the middle one at K=2): fewer graph nodes, same values.
-            if c != 1:
-                term_j = c * term_j
-            term = term_j if term is None else term + term_j
+            # inside the sum, so it never exists on its own. The first term has
+            # no sum to join; its binomial factor is 1 unless a term vanished.
+            if term is None:
+                term = term_j if c == 1 else c * term_j
+            else:
+                term = term.add(term_j, alpha=c)
         coeffs += (term,)  # ``None`` iff every term vanished: a symbolic zero
     return coeffs
 
@@ -1766,14 +1767,16 @@ def _deflinear(prim: Callable) -> Callable:
 def _deflinear_first(prim: Callable) -> Callable:
     """Build the jet rule of an op that is linear in its first tensor argument.
 
-    Like :func:`_deflinear`, but the later tensor arguments are read for their
-    shape or integer indices only, never for their values, so a jet among them
-    is replaced by its primal. E.g. ``avg_pool2d_backward(grad_output, self,
-    ...)`` spreads each entry of ``grad_output`` evenly over its window; ``self``
-    only sets the output's shape, so its coefficients cannot affect the result.
-    Contrast ``tanh_backward(grad_output, output) = grad_output * (1 -
-    output**2)``, where ``output``'s coefficients enter the product: not a
-    linear op but a composition.
+    Like :func:`_deflinear`, but the later tensor arguments are read only for
+    what their coefficients cannot change (a shape, integer indices, the piece
+    of a piecewise-linear function), so a jet among them is replaced by its
+    primal. E.g. ``avg_pool2d_backward(grad_output, self, ...)`` spreads each
+    entry of ``grad_output`` evenly over its window; ``self`` only sets the
+    output's shape. ``threshold_backward(grad_output, self, threshold)`` keeps
+    ``grad_output`` where ``self > threshold``, whatever ``self``'s
+    coefficients. Contrast ``tanh_backward(grad_output, output) = grad_output
+    * (1 - output**2)``, where ``output``'s coefficients enter the product:
+    not a linear op but a composition.
     """
 
     def rule(self, *args, **kwargs):

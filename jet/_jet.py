@@ -46,6 +46,13 @@ def jet(
     would contribute instead of computing it on zeros. The output never
     contains ``None``.
 
+    ``f`` may read tensors that it closes over, e.g. the parameters of a module,
+    but it must not write in place into them or into its arguments, because a
+    jet would not differentiate such a write. To update a tensor, pass it as an
+    argument, clone it, write into the clone, and return it. ``jet`` raises for
+    the writes it finds when it traces ``f``. This check is best effort, e.g. it
+    cannot see a write that an operation does not declare.
+
     Args:
         f: Function to overload. May accept and return pytrees of tensors.
         mock_args: Mock input tensors (or pytrees of tensors) for tracing

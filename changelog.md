@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- `add` and `sub` with `alpha` and an integer constant as second operand match
+  PyTorch: the product of `alpha` and the constant no longer wraps around in the
+  constant's dtype
+  ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
 - Require PyTorch 2.15 or newer. With older versions, `torch.compile` drops the
   `alpha` of an `add` next to a matrix product
   ([pytorch/pytorch#199698](https://github.com/pytorch/pytorch/issues/199698)),
@@ -70,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The peak-memory test skips `matmul` on CUDA, where PyTorch takes workspace
   memory for a matrix product since 2.15
   ([PR](https://github.com/f-dangel/torch-jet/pull/378)).
+- Jets of `add` and `sub` with `alpha` take fewer operations per call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
 - A jet through exact `gelu` runs fewer operations per call, and its primal is
   exactly `gelu(x)`
   ([PR](https://github.com/f-dangel/torch-jet/pull/367)).

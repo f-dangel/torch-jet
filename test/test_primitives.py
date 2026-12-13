@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 from pytest import mark, raises
 from torch import (
+    Tensor,
+    add,
     addcmul,
     addmm,
     bfloat16,
@@ -49,8 +51,10 @@ from torch import (
     sin,
     sqrt,
     stack,
+    sub,
     tanh,
     tensor,
+    uint8,
     where,
     zeros_like,
 )
@@ -1674,6 +1678,19 @@ def test_div_self_is_exact(collapsed: bool, device: str):
         assert_close(c, zeros_like(c), atol=0, rtol=0)
     composed = jet(lambda x: x * x**-1, (x,), collapsed=collapsed)(*jet_args)
     assert 1e-3 > composed[K].abs().max() > 0
+
+
+@mark.parametrize("op", [add, sub], ids=["add", "sub"])
+def test_alpha_times_uint8_constant(op: Callable, collapsed: bool, device: str):
+    """``alpha`` times a ``uint8`` constant does not wrap around."""
+    x = rand(4, **device_kw(device))
+    constant = tensor([1, 2, 3, 200], dtype=uint8, device=device)
+
+    def f(x: Tensor) -> Tensor:
+        return op(x, constant, alpha=-3)
+
+    out = jet(f, (x,), collapsed=collapsed)(*make_jet_args((x,), 2, collapsed))
+    assert_close(out[0], f(x))
 
 
 def test_maximum_nonfinite_smaller_operand(device: str):

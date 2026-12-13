@@ -5,7 +5,7 @@ from operator import getitem
 from typing import Any, Callable
 from warnings import warn
 
-from torch import FunctionSchema, Tensor, ops
+from torch import Tensor, ops
 from torch.func import functionalize
 from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
@@ -301,16 +301,15 @@ def _outside_write(mod: GraphModule) -> Node | None:
     """
     for node in mod.graph.nodes:
         schema = getattr(node.target, "_schema", None)
-        for arg, value in _schema_args(schema, node) if schema else ():
-            if arg.alias_info and arg.alias_info.is_write and not _fresh(value):
+        if schema is None:
+            continue
+        # The values that the node passes, by the name of the schema's argument.
+        values = dict(zip((a.name for a in schema.arguments), node.args)) | node.kwargs
+        for arg in schema.arguments:
+            written = arg.alias_info is not None and arg.alias_info.is_write
+            if written and arg.name in values and not _fresh(values[arg.name]):
                 return node
     return None
-
-
-def _schema_args(schema: FunctionSchema, node: Node) -> list[tuple[Any, Any]]:
-    """Pair the arguments of an op's schema with the values that a node passes."""
-    values = dict(zip((a.name for a in schema.arguments), node.args)) | node.kwargs
-    return [(a, values[a.name]) for a in schema.arguments if a.name in values]
 
 
 def _fresh(node: Any) -> bool:
@@ -329,6 +328,7 @@ def _fresh(node: Any) -> bool:
         is_view = any(r.alias_info for r in schema.returns) or "unsafe" in schema.name
         if not is_view:
             return True
-        aliased = (v for arg, v in _schema_args(schema, node) if arg.alias_info)
+        # Go on with the input that the output is a view of, else the first one.
+        aliased = (v for a, v in zip(schema.arguments, node.args) if a.alias_info)
         node = next(aliased, next(iter(node.args), None))
     return False

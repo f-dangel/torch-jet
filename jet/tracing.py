@@ -286,18 +286,20 @@ def _replace_ops(mod: GraphModule) -> None:
 
 
 def _outside_write(mod: GraphModule) -> Node | None:
-    """Find an op that writes into an argument or into a closed-over tensor.
+    """Find an op that writes into an argument or into a constant of a graph.
 
-    The tracer turns most writes into values of the graph and leaves the others
-    as in-place ops. One into a tensor that the graph creates itself is harmless.
-    One into a tensor from outside changes that tensor on every call.
+    The constants are the tensors that the traced function read from outside,
+    e.g. the buffers of a module. The tracer turns most writes into values of
+    the graph and leaves the others as in-place ops. One into a tensor that the
+    graph creates itself is harmless. One into an argument or a constant changes
+    that tensor on every call.
 
     Args:
         mod: The graph module to search.
 
     Returns:
         The first node with such a write, or ``None``. A write whose target
-        cannot be followed back counts as one into a tensor from outside.
+        cannot be followed back counts as one.
     """
     for node in mod.graph.nodes:
         schema = getattr(node.target, "_schema", None)
@@ -316,6 +318,13 @@ def _fresh(node: Any) -> bool:
     """Whether the graph itself allocated the memory behind a value.
 
     Follows views and in-place ops back to the op that allocated the memory.
+
+    Args:
+        node: The value that an op passes, usually a node of the graph.
+
+    Returns:
+        ``True`` if an op of the graph allocated the memory. ``False`` if the
+        memory belongs to an argument or a constant, or if this cannot be decided.
     """
     while isinstance(node, Node) and node.op == "call_function":
         if node.target is getitem:

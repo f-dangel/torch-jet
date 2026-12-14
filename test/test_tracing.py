@@ -63,10 +63,10 @@ def test_capture_graph_replaces_view():
 
 
 _EMBEDDING, _INDICES, _BUFFER = Embedding(5, 3, max_norm=0.5), arange(2), zeros(2, 3)
-#: Functions that write into their argument or into a tensor they close over.
+#: Functions that write into their argument or into a constant of their graph.
 _WRITES = {
     "argument": lambda x: x.mul_(2),
-    "closed_over": lambda x: x * _BUFFER.add_(1),
+    "constant": lambda x: x * _BUFFER.add_(1),
     "embedding_max_norm": lambda x: x * _EMBEDDING(_INDICES),
     "tuple_of_views": lambda x: x * _BUFFER.unbind()[0].add_(1),
     "unsafe_view": lambda x: x * _BUFFER.unsafe_chunk(2)[0].add_(1),
@@ -75,7 +75,7 @@ _WRITES = {
 
 @mark.parametrize("f", _WRITES.values(), ids=_WRITES)
 def test_outside_write_finds(f):
-    """A write into an argument or a closed-over tensor is found, also through views."""
+    """A write into an argument or a constant is found, also through views."""
     assert _outside_write(capture_graph(f, (rand(3),))[0]) is not None
 
 

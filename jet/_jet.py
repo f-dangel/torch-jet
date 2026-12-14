@@ -122,9 +122,13 @@ def jet(
         >>> (g0, g1), (c0, c1) = jet_g((zeros(1), zeros(1)), (x0, x1))
         >>> assert c0.allclose(Tensor([1.0])) and g0.allclose(x0)
 
-        **Batch norm in training mode** (writes into the model's buffers, so
-        pass them in, clone them, and return them. The new running statistics
-        are then part of the jet)
+        **Batch norm in training mode**
+
+        In training mode, batch norm updates its running mean and variance,
+        which the model keeps in buffers. The new values depend on the input,
+        so they have Taylor coefficients too. As for the in-place write above,
+        pass the buffers as an argument, clone them, and return them. They
+        then come back as jets.
 
         >>> from torch import rand, zeros_like
         >>> from torch.func import functional_call

@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- Batch norm in training mode:
+  - Without running statistics (`track_running_stats=False`)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
+  - With running statistics, if the model's buffers are passed in and returned
+    (`torch.func.functional_call`). The new statistics are part of the jet
+    ([PR](https://github.com/f-dangel/torch-jet/pull/363)).
 - The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
   `x + a * y`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
@@ -35,13 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add rules for `aten.mv.default` (matrix-vector product) and
   `aten.dot.default` (dot product of two vectors)
   ([PR](https://github.com/f-dangel/torch-jet/pull/358)).
-- Rule for batch norm in training mode without running statistics
-  (`track_running_stats=False`)
-  ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
-- Batch norm in training mode with running statistics, if the model's buffers
-  are passed in and returned (`torch.func.functional_call`): the new statistics
-  are part of the jet
-  ([PR](https://github.com/f-dangel/torch-jet/pull/363)).
 
 ### Fixed/Removed
 
@@ -95,6 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A jet through exact `gelu` runs fewer operations per call, and its primal is
   exactly `gelu(x)`
   ([PR](https://github.com/f-dangel/torch-jet/pull/367)).
+- Jets of `relu`, `threshold`, `hardtanh` and `relu6` take fewer operations per
+  call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/373)).
 - An eager jet in standard mode has less overhead per linear op
   ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
 - The test oracle substitutes `batch_norm` without running statistics by its

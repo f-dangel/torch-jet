@@ -318,6 +318,13 @@ def _fresh(node: Any) -> bool:
     """Whether the graph itself allocated the memory behind a value.
 
     Follows views and in-place ops back to the op that allocated the memory.
+
+    Args:
+        node: The value that an op passes, usually a node of the graph.
+
+    Returns:
+        ``True`` if an op of the graph allocated the memory. ``False`` if the
+        memory belongs to an argument or a constant, or if this cannot be decided.
     """
     while isinstance(node, Node) and node.op == "call_function":
         if node.target is getitem:

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- Batch norm in eval mode takes running statistics that are jets, e.g. the ones
+  that a training step returns
+  ([PR](https://github.com/f-dangel/torch-jet/pull/370)).
 - Batch norm in training mode:
   - Without running statistics (`track_running_stats=False`)
     ([PR](https://github.com/f-dangel/torch-jet/pull/169)).

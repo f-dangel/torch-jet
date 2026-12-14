@@ -466,8 +466,8 @@ def native_batch_norm(
     input: Tensor | JetTuple,
     weight: Tensor | JetTuple | None,
     bias: Tensor | JetTuple | None,
-    running_mean: Tensor | None,
-    running_var: Tensor | None,
+    running_mean: Tensor | JetTuple | None,
+    running_var: Tensor | JetTuple | None,
     training: bool,
     momentum: float,
     eps: float,
@@ -480,12 +480,13 @@ def native_batch_norm(
         ``((input - running_mean) * (weight / sqrt(running_var + eps))) + bias``
 
     The scale ``weight / sqrt(running_var + eps)`` is formed on the
-    channel-sized tensors, so the activation jet is scaled once. The constant
+    channel-sized tensors, so the activation jet is scaled once. A constant
     ``running_mean`` is subtracted first, from the primal only (coefficients
     pass through), which keeps the digits of inputs close to a large running
     mean; ``input * scale - running_mean * scale`` would cancel them. Any of
-    ``input`` / ``weight`` / ``bias`` may be a jet, a constant, or (``weight``
-    / ``bias``) ``None``; any input rank (1d/2d/3d batch norm) is supported.
+    ``input`` / ``weight`` / ``bias`` / the running statistics may be a jet, a
+    constant, or (``weight`` / ``bias``) ``None``; any input rank (1d/2d/3d
+    batch norm) is supported.
     Training-mode batch norm standardizes each channel over the batch and
     spatial dims with the input's own statistics (:func:`_standardize`). The
     ATen op also updates the running statistics in place, which a jet does not
@@ -521,7 +522,8 @@ def native_batch_norm(
         out, mean, rstd = _standardize(input, [0, *range(2, primal.ndim)], eps)
         weight, bias = (p if p is None else view(p, shape) for p in (weight, bias))
         return _affine(out, weight, bias), view(mean, (-1,)), view(rstd, (-1,))
-    rstd = view((running_var + eps).rsqrt(), shape)
+    add, rsqrt = _rule(ops.aten.add.Tensor), _rule(ops.aten.rsqrt.default)
+    rstd = view(rsqrt(add(running_var, eps)), shape)
     scale = rstd if weight is None else mul(view(weight, shape), rstd)
     shift = None if bias is None else view(bias, shape)
     out = _affine(sub(input, view(running_mean, shape)), scale, shift)
@@ -596,8 +598,8 @@ def cudnn_batch_norm(
     input: Tensor | JetTuple,
     weight: Tensor | JetTuple,
     bias: Tensor | JetTuple | None,
-    running_mean: Tensor | None,
-    running_var: Tensor | None,
+    running_mean: Tensor | JetTuple | None,
+    running_var: Tensor | JetTuple | None,
     training: bool,
     exponential_average_factor: float,
     epsilon: float,

@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- `jet` raises for a function that writes in place into one of its arguments or
+  into a tensor it closes over, e.g. the weight of `Embedding(max_norm=...)`.
+  Such a write used to run on every call of the jet, or to raise only there
+  ([PR](https://github.com/f-dangel/torch-jet/pull/365)).
 - `add` and `sub` with `alpha` and an integer constant as second operand match
   PyTorch: the product of `alpha` and the constant no longer wraps around in the
   constant's dtype
@@ -64,10 +68,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
-- `jet` raises for a function that writes in place into one of its arguments or
-  into a tensor it closes over, e.g. the weight of `Embedding(max_norm=...)`.
-  Such a write used to run on every call of the jet, or to raise only there
-  ([PR](https://github.com/f-dangel/torch-jet/pull/365)).
 - `common_subexpression_elimination` no longer merges independent random draws
   (two `randn` calls, two dropouts) into one
   ([PR](https://github.com/f-dangel/torch-jet/pull/361)).

@@ -604,20 +604,20 @@ def cudnn_batch_norm(
     exponential_average_factor: float,
     epsilon: float,
 ) -> tuple:
-    """Taylor-mode arithmetic for ``aten.cudnn_batch_norm`` (eval mode).
+    """Taylor-mode arithmetic for ``aten.cudnn_batch_norm``.
 
-    On CUDA, eval-mode batch norm lowers to this cuDNN overload. It computes
-    the same map as :func:`native_batch_norm` (which does the work), with a
-    required ``weight`` and a fourth, cuDNN-internal ``reserve`` output.
+    On CUDA, batch norm with weight and bias lowers to this cuDNN overload. It
+    computes the same map as :func:`native_batch_norm` (which does the work),
+    with a required ``weight`` and a fourth, cuDNN-internal ``reserve`` output.
 
     Returns:
-        The ATen op's ``(output, save_mean, save_var, reserve)`` quadruple; the
-        last three are empty (only the forward output is consumed), with the
-        byte-typed ``reserve`` of the ATen op.
+        The ATen op's ``(output, save_mean, save_var, reserve)`` quadruple.
+        ``save_mean`` and ``save_var`` are the second and third output of
+        :func:`native_batch_norm`, which the decomposed
+        ``cudnn_batch_norm_backward`` reads as such. ``reserve`` is empty, with
+        the byte type of the ATen op's.
     """
-    if training:
-        raise NotImplementedError("Taylor-mode cudnn_batch_norm: eval mode only.")
-    out, empty, _ = native_batch_norm(
+    out, mean, rstd = native_batch_norm(
         input,
         weight,
         bias,
@@ -627,7 +627,7 @@ def cudnn_batch_norm(
         exponential_average_factor,
         epsilon,
     )
-    return out, empty, empty, empty.new_empty(0, dtype=uint8)
+    return out, mean, rstd, _primal(input).new_empty(0, dtype=uint8)
 
 
 def _scaled_dot_product_attention_math_for_mps(

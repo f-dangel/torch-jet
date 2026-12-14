@@ -1,0 +1,506 @@
+"""# Application: Differentiable Training
+
+In this example, we will use Taylor mode to compute how a perturbation of the
+training pipeline changes the result of training. We will write the trained
+parameters as a function of the perturbation, and compute the Taylor expansion of
+this function by propagating a jet through the entire training loop.
+
+We will see that this allows us to answer counterfactual questions of the form
+
+<blockquote style="text-align: center;">
+What would the trained model look like, and how would it behave, had we trained
+the model under a perturbation?
+</blockquote>
+
+Let's get the imports out of the way.
+"""
+
+from math import factorial
+from shutil import which
+
+from matplotlib import pyplot as plt
+from matplotlib.animation import FuncAnimation
+from torch import (
+    Tensor,
+    arange,
+    eye,
+    float64,
+    isin,
+    linspace,
+    manual_seed,
+    meshgrid,
+    ones_like,
+    rand,
+    randn,
+    stack,
+    tensor,
+    zeros,
+    zeros_like,
+)
+from torch.func import grad, vmap
+from torch.linalg import solve
+from tueplots import bundles
+
+from jet import jet
+
+# Use the parameter space figure as the gallery thumbnail.
+# mkdocs_gallery_thumbnail_number = 2
+
+_ = manual_seed(0)  # make deterministic
+
+DTYPE = float64
+USETEX = which("latex") is not None  # use LaTeX in figures if available
+
+# %%
+#
+# ## Introduction
+#
+# We train a model with parameters $\boldsymbol{\theta}$ by minimizing a loss
+# $\mathcal{L}(\boldsymbol{\theta}, \epsilon)$. The scalar $\epsilon \in
+# \mathbb{R}$ is a perturbation of the training pipeline, and $\epsilon = 0$ is the
+# unperturbed pipeline. Training turns each value of $\epsilon$ into trained
+# parameters. We call this function the parameter response,
+# $$
+# \boldsymbol{\theta}^\star(\epsilon)
+# = \arg\min_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}, \epsilon)\,.
+# $$
+# We want to know how the trained parameters react to the perturbation, without
+# training again for every value of $\epsilon$. To do that, we write down the Taylor
+# expansion of the parameter response around the unperturbed pipeline,
+# $$
+# \boldsymbol{\theta}^\star(\epsilon)
+# = \boldsymbol{\theta}_0 + \boldsymbol{\theta}_1 \epsilon
+# + \frac{1}{2} \boldsymbol{\theta}_2 \epsilon^2 + \ldots
+# \qquad \text{with} \qquad
+# \boldsymbol{\theta}_k = \left.
+# \frac{\mathrm{d}^k \boldsymbol{\theta}^\star(\epsilon)}{\mathrm{d} \epsilon^k}
+# \right|\_{\epsilon = 0}\,.
+# $$
+# The $\boldsymbol{\theta}_k$ are exactly the Taylor coefficients that Taylor mode
+# computes. We view training as a function $\epsilon \mapsto
+# \boldsymbol{\theta}^\star(\epsilon)$ and feed it the jet $(\epsilon_0, \epsilon_1,
+# \epsilon_2, \dots) = (0, 1, 0, \dots)$ of the curve $\epsilon(t) = t$. The output
+# is the jet $(\boldsymbol{\theta}_0, \boldsymbol{\theta}_1, \boldsymbol{\theta}_2,
+# \dots)$, i.e. the leading derivatives of the parameter response function
+# $\boldsymbol{\theta}^\star(\epsilon)$.
+
+# %%
+#
+# ## Setup: Removing Data Points
+#
+# As a concrete perturbation, we re-weight a group of training data points. This is
+# a common perturbation to assess the influence of this data on a model's behavior
+# (e.g. such a group could be all data points that come from one unreliable source).
+# We follow the formulation of influence functions
+# ([Koh & Liang, 2017](https://arxiv.org/abs/1703.04730)) and add $\epsilon$ times
+# their losses to the training loss. Let $\mathbb{D}$ be the training data set with
+# $N = \lvert \mathbb{D} \rvert$ data points and per-datum losses
+# $\ell_n(\boldsymbol{\theta})$, which include the regularization, and let
+# $\mathbb{G} \subseteq \mathbb{D}$ be the group with $G = \lvert \mathbb{G} \rvert$
+# data points. We write $n \in \mathbb{G}$ if data point $n$ is in the group. The
+# perturbed loss is
+# $$
+# \mathcal{L}(\boldsymbol{\theta}, \epsilon)
+# = \frac{1}{N} \sum_{n=1}^N \ell_n(\boldsymbol{\theta})
+# + \epsilon \sum_{n \in \mathbb{G}} \ell_n(\boldsymbol{\theta})\,.
+# $$
+# Two values of $\epsilon$ have a simple meaning.
+#
+# - $\epsilon = 0$ is training on $\mathbb{D}$, without perturbation.
+# - $\epsilon = -\frac{1}{N}$ removes the group from the loss, as if we had deleted
+#   it from the data set and trained on $\mathbb{D} \setminus \mathbb{G}$.
+#
+# In between, a negative $\epsilon$ down-weights the group, and a positive
+# $\epsilon$ up-weights it. The weight $\frac{1}{N} + \epsilon$ of a data point in
+# the group must not be negative, so $\epsilon \ge -\frac{1}{N}$.
+#
+# We will train a simple linear regression with L2 regularization of strength
+# $\lambda$. The model $f_{\boldsymbol{\theta}}(x) = w x + b$ with parameters
+# $\boldsymbol{\theta} = (w, b)^\top \in \mathbb{R}^2$ has a weight $w$ and a bias
+# $b$, and
+# $\ell_n(\boldsymbol{\theta}) = \frac{1}{2} (f_{\boldsymbol{\theta}}(x_n) -
+# y_n)^2 + \frac{\lambda}{2} \lVert \boldsymbol{\theta} \rVert^2$ is the square
+# loss with the regularization. This example has two advantages. First, there are
+# only two parameters, so we can plot everything in parameter space. Second, we
+# know the minimizer of the loss exactly, which allows us to verify our results.
+# With the feature matrix $\mathbf{\Phi} \in \mathbb{R}^{N \times 2}$ whose rows
+# are $(x_n, 1)$, the targets $\mathbf{y} \in \mathbb{R}^N$, and the diagonal
+# matrix $\mathbf{C}(\epsilon)$ that contains the weights of the data points
+# ($\frac{1}{N} + \epsilon$ in the group, $\frac{1}{N}$ otherwise), the loss is
+# $$
+# \mathcal{L}(\boldsymbol{\theta}, \epsilon)
+# = \frac{1}{2}
+# (\mathbf{\Phi} \boldsymbol{\theta} - \mathbf{y})^\top
+# \mathbf{C}(\epsilon)
+# (\mathbf{\Phi} \boldsymbol{\theta} - \mathbf{y})
+# + (1 + \epsilon G) \frac{\lambda}{2} \lVert \boldsymbol{\theta} \rVert^2\,.
+# $$
+# Setting its gradient to zero gives the minimizer
+# $$
+# \boldsymbol{\theta}^\star(\epsilon)
+# = \left(
+# \mathbf{\Phi}^\top \mathbf{C}(\epsilon) \mathbf{\Phi}
+# + (1 + \epsilon G) \lambda \mathbf{I}
+# \right)^{-1}
+# \mathbf{\Phi}^\top \mathbf{C}(\epsilon) \mathbf{y}\,.
+# $$
+#
+# Let's set up a synthetic data set. The data points scatter around a line. The
+# three data points of the group sit at the left end, above the line:
+
+N = 10  # number of training data points
+GROUP = [0, 1, 2]  # indices of the data points we re-weight
+G = len(GROUP)  # number of data points in the group
+LAMBDA = 0.1  # strength of the L2 regularization
+EPS_REMOVE = -1 / N  # the perturbation that removes the group
+
+x = 2 * rand(N, dtype=DTYPE) - 1
+y = 1.5 * x + 0.5 + 0.2 * randn(N, dtype=DTYPE)
+# move the group to the left end, above the line
+x[GROUP] = tensor([-1.0, -0.9, -0.8], dtype=DTYPE)
+y[GROUP] = tensor([-0.5, -0.4, -0.3], dtype=DTYPE)
+
+Phi = stack([x, ones_like(x)], dim=1)  # feature matrix, has shape [N, 2]
+IN_GROUP = isin(arange(N), tensor(GROUP)).to(DTYPE)  # one in the group, zero else
+
+
+def loss(theta: Tensor, eps: Tensor) -> Tensor:
+    """Evaluate the training loss with a re-weighted group of data points.
+
+    Args:
+        theta: The parameters (weight and bias). Has shape `[2]`.
+        eps: The perturbation that re-weights the group. A scalar tensor.
+
+    Returns:
+        The perturbed training loss. A scalar tensor.
+    """
+    weights = 1 / N + eps * IN_GROUP
+    # per-datum losses, which include the regularization
+    per_datum = (Phi @ theta - y) ** 2 / 2 + LAMBDA / 2 * (theta**2).sum()
+    return (weights * per_datum).sum()
+
+
+def theta_star(eps: Tensor) -> Tensor:
+    """Compute the minimizer of the perturbed training loss in closed form.
+
+    Args:
+        eps: The perturbation that re-weights the group. A scalar tensor.
+
+    Returns:
+        The parameters that minimize the perturbed training loss. Has shape `[2]`.
+    """
+    weights = 1 / N + eps * IN_GROUP
+    reg = weights.sum() * LAMBDA * eye(2, dtype=DTYPE)
+    return solve(Phi.T @ (weights.unsqueeze(1) * Phi) + reg, Phi.T @ (weights * y))
+
+
+# %%
+#
+# Let's look at how removing the group changes the model. The animation
+# down-weights the group from $\epsilon = 0$ to $\epsilon = -\frac{1}{N}$ and shows
+# the model that minimizes the loss for the current $\epsilon$. The left panel
+# shows this model as a line in data space, next to the unperturbed model in black.
+# The data points of the group fade with their weight $\frac{1}{N} + \epsilon$. The
+# right panel shows the model as a point in parameter space, on top of the level
+# sets of the unperturbed loss $\mathcal{L}(\boldsymbol{\theta}, 0)$. The color
+# encodes $\epsilon$:
+
+eps0 = tensor(0.0, dtype=DTYPE)  # the unperturbed pipeline
+
+# unperturbed loss on a grid in parameter space
+ws = linspace(0.98, 1.28, 50, dtype=DTYPE)  # values of the weight
+bs = linspace(0.4, 0.46, 50, dtype=DTYPE)  # values of the bias
+grid = stack(meshgrid(ws, bs, indexing="xy"), dim=-1)
+losses = vmap(vmap(lambda theta: loss(theta, eps0)))(grid)
+
+# exact minimizers while we down-weight the group until it is removed
+eps_path = linspace(0, EPS_REMOVE, 401, dtype=DTYPE)
+theta_path = stack([theta_star(eps) for eps in eps_path])
+
+EPS_COLORS = {"cmap": "viridis_r", "vmin": EPS_REMOVE, "vmax": 0}  # color code of ε
+xs = tensor([-1.1, 1.1], dtype=DTYPE)
+
+with plt.rc_context(bundles.neurips2024(usetex=USETEX)):
+    fig, (ax_data, ax_param) = plt.subplots(ncols=2, dpi=150)
+    ax_data.set_xlabel("$x$")
+    ax_data.set_ylabel("$y$")
+    ax_param.set_xlabel("Weight $w$")
+    ax_param.set_ylabel("Bias $b$")
+
+    rest = IN_GROUP == 0  # the data points outside the group
+    ax_data.plot(x[rest], y[rest], "o", color="gray", label="Other training data")
+    w, b = theta_path[0]
+    ax_data.plot(xs, w * xs + b, color="black", label="Unperturbed model")
+    ax_param.contour(ws, bs, losses, levels=20, colors="lightgray", zorder=0)
+    ax_param.plot(w, b, "s", color="black")
+
+    # these change during the animation
+    (group,) = ax_data.plot(x[GROUP], y[GROUP], "o", color="C3", label="Group")
+    (model,) = ax_data.plot([], [])
+    text = ax_data.text(0.05, 0.95, "", transform=ax_data.transAxes, va="top")
+    trail = ax_param.scatter([], [], c=[], s=4, **EPS_COLORS)
+
+    fig.colorbar(trail, ax=ax_param, label=r"Perturbation $\epsilon$")
+    fig.legend(loc="outside upper center", ncols=3)
+
+
+def update(frame: int) -> None:
+    """Draw the model that minimizes the loss for one perturbation.
+
+    Args:
+        frame: Index of the perturbation in `eps_path`.
+    """
+    eps, (w, b) = eps_path[frame], theta_path[frame]
+    color = trail.to_rgba(eps)
+    model.set_data(xs, w * xs + b)
+    model.set_color(color)
+    text.set_text(rf"Model for $\epsilon = {eps:.3f}$")
+    text.set_color(color)
+    trail.set_offsets(theta_path[: frame + 1])
+    trail.set_array(eps_path[: frame + 1])
+    # the group fades with its weight 1/N + ε, but stays faintly visible
+    group.set_alpha(max(float(1 + N * eps), 0.1))
+
+
+animation = FuncAnimation(fig, update, frames=range(0, len(eps_path), 20))
+
+# %%
+#
+# ## Training
+#
+# We train with gradient descent. Starting from $\boldsymbol{\theta}^{(0)} =
+# \mathbf{0}$, each step updates the parameters with learning rate $\eta$,
+# $$
+# \boldsymbol{\theta}^{(s+1)}
+# = \boldsymbol{\theta}^{(s)} - \eta \nabla_{\boldsymbol{\theta}}
+# \mathcal{L}(\boldsymbol{\theta}^{(s)}, \epsilon)\,.
+# $$
+# The superscript in parentheses counts the training steps, while the subscript of
+# a Taylor coefficient is its order. We write the update by hand to keep the example
+# minimal. Taylor mode also works through PyTorch's functional optimizers, such as
+# `torch.optim.sgd.sgd` and `torch.optim.adam.adam`. The training function maps the
+# perturbation to the trained parameters:
+
+STEPS = 100  # number of gradient descent steps
+LR = 1.0  # learning rate
+
+
+def train(eps: Tensor) -> Tensor:
+    """Minimize the perturbed training loss with gradient descent.
+
+    Args:
+        eps: The perturbation that re-weights the group. A scalar tensor.
+
+    Returns:
+        The trained parameters. Has shape `[2]`.
+    """
+    theta = zeros(2, dtype=DTYPE)
+    for _ in range(STEPS):
+        theta = theta - LR * grad(loss)(theta, eps)
+    return theta
+
+
+# %%
+#
+# With this learning rate and number of steps, gradient descent converges, so we can
+# treat the trained parameters as the minimizer $\boldsymbol{\theta}^\star(\epsilon)$.
+# Let's verify this for the unperturbed pipeline:
+
+if train(eps0).allclose(theta_star(eps0)):
+    print("Trained parameters match the exact minimizer!")
+else:
+    raise ValueError(f"{train(eps0)} does not match {theta_star(eps0)}!")
+
+# %%
+#
+# ## Taylor Expansion of the Trained Parameters
+#
+# Now we can compute the Taylor coefficients of the trained parameters. We take the
+# jet of the training function and evaluate it on the jet $(0, 1, 0, \dots)$ of the
+# perturbation:
+
+K = 4  # highest order of the Taylor expansion
+
+train_jet = jet(train, (eps0,))
+
+# Taylor coefficients (ε₀, ε₁, ..., ε_K) = (0, 1, 0, ..., 0) of the curve ε(t) = t
+eps_jet = (eps0, ones_like(eps0), *(K - 1) * [zeros_like(eps0)])
+
+# Taylor coefficients (θ₀, θ₁, ..., θ_K) of the trained parameters
+theta_jet = train_jet(eps_jet)
+
+for k, theta_k in enumerate(theta_jet):
+    print(f"θ_{k} = {theta_k}")
+
+# %%
+#
+# With the Taylor coefficients, we can approximate the trained parameters for
+# other values of $\epsilon$ without training again. An expansion of order $k$ uses
+# the coefficients $\boldsymbol{\theta}_0, \dots, \boldsymbol{\theta}_k$:
+
+
+def taylor(coefficients: tuple[Tensor, ...], eps: float) -> Tensor:
+    """Evaluate a Taylor expansion around zero.
+
+    Args:
+        coefficients: The Taylor coefficients, starting with order zero.
+        eps: The point at which to evaluate the expansion.
+
+    Returns:
+        The value of the Taylor expansion at `eps`.
+    """
+    return sum(c * eps**k / factorial(k) for k, c in enumerate(coefficients))
+
+
+# %%
+#
+# Let's look at them in parameter space. We follow the exact minimizer and its
+# Taylor approximations while we down-weight the group from $\epsilon = 0$ to
+# $\epsilon = -\frac{1}{N}$. Like in the animation, the color encodes $\epsilon$ and
+# the level sets show the unperturbed loss $\mathcal{L}(\boldsymbol{\theta}, 0)$:
+
+with plt.rc_context(bundles.neurips2024(usetex=USETEX)):
+    fig, ax = plt.subplots(dpi=150)
+    ax.set_xlabel("Weight $w$")
+    ax.set_ylabel("Bias $b$")
+
+    # level sets of the unperturbed loss, on the same grid as in the animation
+    ax.contour(ws, bs, losses, levels=20, colors="lightgray", zorder=0)
+    # same ticks and limits as in the animation
+    ax.set_xticks(ax_param.get_xticks())
+    ax.set_xlim(ax_param.get_xlim())
+    ax.set_yticks(ax_param.get_yticks())
+    ax.set_ylim(ax_param.get_ylim())
+    ax.plot(*theta_path[0], "s", color="black")
+
+    # exact parameter response and its Taylor approximations
+    paths = {"Exact": theta_path}
+    for k in range(1, K + 1):
+        approx = [taylor(theta_jet[: k + 1], eps) for eps in eps_path]
+        paths[f"Order {k}"] = stack(approx)
+
+    for label, path in paths.items():
+        colored = ax.scatter(*path.T, c=eps_path, s=4, **EPS_COLORS)
+        # mark and name the parameters without the group
+        marker = "*" if label == "Exact" else "o"
+        ax.plot(*path[-1], marker, color=colored.to_rgba(EPS_REMOVE))
+        ax.annotate(label, path[-1], xytext=(5, 0), textcoords="offset points")
+
+    fig.colorbar(colored, label=r"Perturbation $\epsilon$")
+
+# %%
+#
+# The parameter response is a curve and the
+# first-order approximation moves along the tangent of this curve at $\epsilon =
+# 0$. It leaves the curve and does not go far enough. Each additional order brings
+# the approximation closer to the exact result. Removing the whole group is a large
+# perturbation, and even the fourth-order approximation does not reach the exact
+# result.
+
+# %%
+#
+# ## From Parameters to the Loss
+#
+# Often, we are not interested in the parameters themselves, but in a quantity
+# that depends on them. One example is the loss on test data that the model has
+# not seen during training,
+# $$
+# \mathcal{L}_\text{test}(\boldsymbol{\theta}^\star(\epsilon))
+# = \mathcal{L}\_{\text{test},0} + \mathcal{L}\_{\text{test},1} \epsilon
+# + \frac{1}{2} \mathcal{L}\_{\text{test},2} \epsilon^2 + \ldots
+# $$
+# To obtain its Taylor coefficients $\mathcal{L}_{\text{test},k}$, we simply
+# evaluate the test loss after training, and take the jet of the composition. Taylor
+# mode then propagates the coefficients of the perturbation through training into
+# the parameters, and from there into the test loss. The first-order coefficient
+# $\mathcal{L}_{\text{test},1}$ is the sensitivity of the test loss to re-weighting
+# the group. Influence functions use this derivative to measure the effect of
+# training data on the test loss.
+#
+# Let's draw test data from the same line as the training data:
+
+N_TEST = 50
+
+x_test = 2 * rand(N_TEST, dtype=DTYPE) - 1
+y_test = 1.5 * x_test + 0.5 + 0.2 * randn(N_TEST, dtype=DTYPE)
+Phi_test = stack([x_test, ones_like(x_test)], dim=1)
+
+
+def test_loss(theta: Tensor) -> Tensor:
+    """Evaluate the loss on the test data.
+
+    Args:
+        theta: The parameters (weight and bias). Has shape `[2]`.
+
+    Returns:
+        The mean square loss on the test data. A scalar tensor.
+    """
+    return ((Phi_test @ theta - y_test) ** 2).mean() / 2
+
+
+def train_and_test(eps: Tensor) -> Tensor:
+    """Train on the perturbed training loss, then evaluate the test loss.
+
+    Args:
+        eps: The perturbation that re-weights the group. A scalar tensor.
+
+    Returns:
+        The test loss of the trained parameters. A scalar tensor.
+    """
+    return test_loss(train(eps))
+
+
+# Taylor coefficients of the test loss, from order zero to K
+loss_jet = jet(train_and_test, (eps0,))(eps_jet)
+
+for k, loss_k in enumerate(loss_jet):
+    print(f"L_test,{k} = {loss_k:.4f}")
+
+# %%
+#
+# The first-order coefficient is positive. Up-weighting the group increases the
+# test loss, and down-weighting it decreases the test loss.
+#
+# Finally, let's compare the Taylor approximations of different order with the
+# exact test loss, which we obtain from the exact minimizer. The right panel shows
+# the relative error of each approximation:
+
+epsilons = linspace(EPS_REMOVE, -EPS_REMOVE, 100, dtype=DTYPE)
+exact_losses = stack([test_loss(theta_star(eps)) for eps in epsilons])
+
+with plt.rc_context(bundles.neurips2024(usetex=USETEX)):
+    fig, (ax, ax_error) = plt.subplots(ncols=2, dpi=150)
+    ax.set_ylabel("Test loss")
+    ax_error.set_ylabel("Relative error of the test loss")
+    ax_error.set_yscale("log")
+
+    for axis in (ax, ax_error):
+        axis.set_xlabel(r"Perturbation $\epsilon$")
+        # name the two directions of the perturbation above the panel
+        axis.axvline(0, color="lightgray", zorder=0)
+        top = axis.secondary_xaxis("top")
+        middles = [EPS_REMOVE / 2, -EPS_REMOVE / 2]
+        top.set_xticks(middles, ["Down-weighting", "Up-weighting"])
+        top.tick_params(length=0)
+
+    ax.plot(epsilons, exact_losses, color="black", label="Exact")
+    for k in range(1, K + 1):
+        approx_losses = taylor(loss_jet[: k + 1], epsilons)
+        kwargs = {"color": f"C{k - 1}", "linestyle": "--"}
+        ax.plot(epsilons, approx_losses, label=f"Order {k}", **kwargs)
+        errors = (approx_losses - exact_losses).abs() / exact_losses
+        ax_error.plot(epsilons, errors, **kwargs)
+
+    ax_error.set_ylim(bottom=1e-6)  # the errors vanish at ε = 0
+
+    fig.legend(loc="outside upper center", ncols=K + 1)
+
+# %%
+#
+# Close to the unperturbed pipeline ($\epsilon \approx 0$), all approximations
+# agree with the exact test loss. Further away, the order of the Taylor expansion
+# matters and higher orders follow the exact curve over a larger range of
+# $\epsilon$. The right panel shows that each additional order reduces the error for
+# every $\epsilon \neq 0$. E.g. when training without the group ($\epsilon =
+# -\frac{1}{N}$), the relative error predicted via Taylor mode is about 15 % for
+# the first-order and below 1 % for the fourth-order approximation.

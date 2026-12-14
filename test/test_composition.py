@@ -125,10 +125,11 @@ COMPOSITION_CASES = [
         "f": _stateless(lambda x, y, z: addcmul(x, y, z, value=0.5)),
         "args_fn": lambda: (rand(3, 4), rand(3, 1), rand(4)),
     },
+    # The summand is larger than the product of the two factors.
     {
         "id": "addcmul_fused",
         "f": _stateless(addcmul),
-        "args_fn": lambda: (rand(3, 4), rand(3, 1), rand(4)),
+        "args_fn": lambda: (rand(2, 3, 4), rand(3, 1), rand(4)),
     },
     # ``lerp``: the weight is a number, a constant tensor, or a jet.
     *(

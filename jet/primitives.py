@@ -1146,6 +1146,10 @@ def jet_addcmul(self: JetTuple, tensor1: JetTuple, tensor2: JetTuple) -> JetTupl
     """
     primal = addcmul(self[0], tensor1[0], tensor2[0])
     coeffs = _leibniz(tensor1, tensor2, mul, summand=self)
+    out = JetTuple((primal, *coeffs), collapsed=self.collapsed)
+    # Where a coefficient of the summand is a symbolic zero, the sum has the
+    # shape of the product, which can be smaller than the primal's.
+    coeffs = _broadcast_coeffs(out, primal)
     return JetTuple((primal, *coeffs), collapsed=self.collapsed)
 
 

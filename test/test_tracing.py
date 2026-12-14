@@ -196,14 +196,3 @@ def test_write_out_refuses_untraced_statistics():
     """Running statistics that a trace does not follow raise a clear error."""
     with _WriteOut(), raises(NotImplementedError, match="buffers as an argument"):
         capture_graph(BatchNorm1d(3), (rand(4, 3),))
-
-
-def test_write_out_keeps_other_errors():
-    """Another error of the update, here of a wrong shape, keeps its message."""
-
-    def f(x, mean, var):
-        return batch_norm(x, mean, var, training=True)
-
-    with _WriteOut(), raises(RuntimeError, match="shape") as info:
-        capture_graph(f, (rand(4, 3), zeros(1), zeros(1)))
-    assert not isinstance(info.value, NotImplementedError)

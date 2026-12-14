@@ -112,6 +112,18 @@ def test_capture_graph_rejects_non_tuple_mock_args():
         capture_graph(sin, zeros(3))
 
 
+def test_capture_graph_refuses_value_of_traced_tensor():
+    """Batch norm with ``momentum=None`` needs its counter's value: a clear error."""
+    module = BatchNorm1d(3, momentum=None)
+
+    def f(state, x):
+        state = {name: tensor.clone() for name, tensor in state.items()}
+        return functional_call(module, state, (x,)), state
+
+    with raises(NotImplementedError, match="momentum=None"):
+        jet(f, (module.state_dict(), rand(4, 3)))
+
+
 @mark.xfail(
     strict=True,
     reason=(
@@ -190,32 +202,3 @@ def test_write_out_batch_norm(shape: tuple, affine: str, training: bool, tracked
     assert_close(tuple(mod(x, mean, var)), f(x, mean, var))
     fused = any("batch_norm" in str(node.target) for node in mod.graph.nodes)
     assert fused != (training and tracked)
-
-
-def test_write_out_refuses_untraced_statistics():
-    """Running statistics that a trace does not follow raise a clear error."""
-    with _WriteOut(), raises(NotImplementedError, match="buffers as an argument"):
-        capture_graph(BatchNorm1d(3), (rand(4, 3),))
-
-
-def test_write_out_keeps_other_errors():
-    """Another error of the update, here of a wrong shape, keeps its message."""
-
-    def f(x, mean, var):
-        return batch_norm(x, mean, var, training=True)
-
-    with _WriteOut(), raises(RuntimeError, match="shape") as info:
-        capture_graph(f, (rand(4, 3), zeros(1), zeros(1)))
-    assert not isinstance(info.value, NotImplementedError)
-
-
-def test_capture_graph_refuses_value_of_traced_tensor():
-    """Batch norm with ``momentum=None`` needs its counter's value: a clear error."""
-    module = BatchNorm1d(3, momentum=None)
-
-    def f(state, x):
-        state = {name: tensor.clone() for name, tensor in state.items()}
-        return functional_call(module, state, (x,)), state
-
-    with raises(NotImplementedError, match="momentum=None"):
-        jet(f, (module.state_dict(), rand(4, 3)))

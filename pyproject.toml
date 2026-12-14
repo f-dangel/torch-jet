@@ -166,3 +166,21 @@ extend-immutable-calls = ["pytest.raises", "pytest.warns", "pytest.mark.skip"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.towncrier]
+directory = "changelog.d"
+filename = "changelog.md"
+title_format = "## [{version}] - {project_date}"
+issue_format = "[PR](https://github.com/f-dangel/torch-jet/pull/{issue})"
+
+[[tool.towncrier.type]]
+directory = "added"
+name = "Added/New"
+
+[[tool.towncrier.type]]
+directory = "fixed"
+name = "Fixed/Removed"
+
+[[tool.towncrier.type]]
+directory = "internal"
+name = "Internal"

@@ -5,12 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-<!-- towncrier release notes start -->
-
 ## [Unreleased]
 
-More unreleased changes are in [`changelog.d`](changelog.d), one file per pull
-request.
+Unreleased changes that are not listed here are in [`changelog.d`](changelog.d),
+one file per pull request.
+
+<!-- towncrier release notes start -->
 
 ### Added/New
 

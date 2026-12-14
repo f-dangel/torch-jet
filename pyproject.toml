@@ -170,6 +170,7 @@ convention = "google"
 [tool.towncrier]
 directory = "changelog.d"
 filename = "changelog.md"
+ignore = [] # with this option, a file with an invalid name is an error
 title_format = "## [{version}] - {project_date}"
 issue_format = "[PR](https://github.com/f-dangel/torch-jet/pull/{issue})"
 

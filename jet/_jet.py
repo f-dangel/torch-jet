@@ -126,7 +126,7 @@ def jet(
 
         In training mode, batch norm updates its running mean and variance,
         which the model keeps in buffers. The new values depend on the input,
-        so they have Taylor coefficients too. As for the in-place write above,
+        so they have Taylor coefficients too. As with the in-place write above,
         pass the buffers as an argument, clone them, and return them. They
         then come back as jets.
 

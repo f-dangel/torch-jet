@@ -372,13 +372,15 @@ SCALAR_OUTPUT_CASES = [
         "args_fn": lambda: (rand(3),),
         "id": "x-sin-x",
     },
-    # the fused ``addcmul`` with a summand larger than the product ...
+    # The fused ``addcmul`` with a summand larger than the product. The summand is
+    # linear in ``x``, so its higher coefficients are symbolic zeros.
     {
         "f": _stateless(lambda x: addcmul(x.expand(4, 3), x, sin(x))),
         "args_fn": lambda: (rand(3),),
         "id": "addcmul-larger-summand",
     },
-    # ... and with a product larger than the summand
+    # The fused ``addcmul`` with a product larger than the summand. Both factors
+    # are linear in ``x``, so every term of the product vanishes from order 3 on.
     {
         "f": _stateless(lambda x: addcmul(sin(x), x.expand(4, 3), x.expand(4, 3))),
         "args_fn": lambda: (rand(3),),

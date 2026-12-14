@@ -1422,9 +1422,7 @@ def test_batch_norm_jet_running_statistics(
 ):
     """Eval-mode batch norm with running statistics that are jets matches the oracle.
 
-    The statistics are jets when a training step computed them. This case is not
-    in ``PRIMITIVE_CASES`` because ``test_backward`` traces the VJP of every case
-    there, and PyTorch has no VJP of the op w.r.t. its running statistics.
+    The statistics are jets when a training step computed them.
     """
 
     def args() -> tuple[Tensor, ...]:

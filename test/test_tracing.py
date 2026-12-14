@@ -17,14 +17,14 @@ such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 """
 
 from pytest import mark, raises
-from torch import matmul, ops, rand, sin, sub, zeros, zeros_like
+from torch import arange, matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
-from torch.nn import Linear
+from torch.nn import Embedding, Linear
 from torch.testing import assert_close
 
 from jet import jet
-from jet.tracing import _distinct, capture_graph, freeze
+from jet.tracing import _distinct, _outside_write, capture_graph, freeze
 from test.utils import make_jet_args
 
 
@@ -60,6 +60,31 @@ def test_capture_graph_replaces_view():
     assert not any(n.target == ops.aten.view.default for n in mod.graph.nodes)
     assert any(n.target == ops.aten.reshape.default for n in mod.graph.nodes)
     assert_close(mod(x, y), f(x, y))
+
+
+_EMBEDDING, _INDICES, _BUFFER = Embedding(5, 3, max_norm=0.5), arange(2), zeros(2, 3)
+#: Functions that write into their argument or into a constant of their graph.
+_WRITES = {
+    "argument": lambda x: x.mul_(2),
+    "constant": lambda x: x * _BUFFER.add_(1),
+    "embedding_max_norm": lambda x: x * _EMBEDDING(_INDICES),
+    "tuple_of_views": lambda x: x * _BUFFER.unbind()[0].add_(1),
+    "unsafe_view": lambda x: x * _BUFFER.unsafe_chunk(2)[0].add_(1),
+}
+
+
+@mark.parametrize("f", _WRITES.values(), ids=_WRITES)
+def test_outside_write_finds(f):
+    """A write into an argument or a constant is found, also through views."""
+    assert _outside_write(capture_graph(f, (rand(3),))[0]) is not None
+
+
+def test_outside_write_ignores_new_tensors():
+    """A write into a tensor that the function creates itself is not reported."""
+    c = rand(3)
+    mod, _ = capture_graph(lambda x: x * c.clone()[:2].add_(1).sum(), (rand(3),))
+    assert any(n.target == ops.aten.add_.Tensor for n in mod.graph.nodes)
+    assert _outside_write(mod) is None
 
 
 def test_capture_graph_rejects_non_tuple_mock_args():

@@ -1,12 +1,13 @@
 """Utility functions for capturing compute graphs in PyTorch."""
 
 from functools import partial
+from operator import getitem
 from typing import Any, Callable
 from warnings import warn
 
 from torch import Tensor, ops
 from torch.func import functionalize
-from torch.fx import GraphModule
+from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
 
@@ -282,3 +283,61 @@ def _replace_ops(mod: GraphModule) -> None:
     for node in mod.graph.nodes:
         if node.op == "call_function" and node.target in _REPLACEMENTS:
             node.target = _REPLACEMENTS[node.target]
+
+
+def _outside_write(mod: GraphModule) -> Node | None:
+    """Find an op that writes into an argument or into a constant of a graph.
+
+    The constants are the tensors that the traced function read from outside,
+    e.g. the buffers of a module. The tracer turns most writes into values of
+    the graph and leaves the others as in-place ops. One into a tensor that the
+    graph creates itself is harmless. One into an argument or a constant changes
+    that tensor on every call.
+
+    Args:
+        mod: The graph module to search.
+
+    Returns:
+        The first node with such a write, or ``None``. A write whose target
+        cannot be followed back counts as one.
+    """
+    for node in mod.graph.nodes:
+        schema = getattr(node.target, "_schema", None)
+        if schema is None:
+            continue
+        # The values that the node passes, by the name of the schema's argument.
+        values = dict(zip((a.name for a in schema.arguments), node.args)) | node.kwargs
+        for arg in schema.arguments:
+            written = arg.alias_info is not None and arg.alias_info.is_write
+            if written and arg.name in values and not _fresh(values[arg.name]):
+                return node
+    return None
+
+
+def _fresh(node: Any) -> bool:
+    """Whether the graph itself allocated the memory behind a value.
+
+    Follows views and in-place ops back to the op that allocated the memory.
+
+    Args:
+        node: The value that an op passes, usually a node of the graph.
+
+    Returns:
+        ``True`` if an op of the graph allocated the memory. ``False`` if the
+        memory belongs to an argument or a constant, or if this cannot be decided.
+    """
+    while isinstance(node, Node) and node.op == "call_function":
+        if node.target is getitem:
+            node = node.args[0]
+            continue
+        schema = getattr(node.target, "_schema", None)
+        if schema is None:
+            return False
+        # ``unsafe_chunk`` and its relatives return views without saying so.
+        is_view = any(r.alias_info for r in schema.returns) or "unsafe" in schema.name
+        if not is_view:
+            return True
+        # Go on with the input that the output is a view of, else the first one.
+        aliased = (v for a, v in zip(schema.arguments, node.args) if a.alias_info)
+        node = next(aliased, next(iter(node.args), None))
+    return False

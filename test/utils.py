@@ -85,19 +85,23 @@ def _batch_norm(
     momentum: float = 0.1,
     eps: float = 1e-5,
 ) -> Tensor:
-    """``batch_norm`` on batch statistics, from its definition (pytorch/pytorch#186256)."""
+    """``batch_norm`` from its definition.
+
+    The fused op's third derivative in training mode is wrong or raises
+    (pytorch/pytorch#186256), and it has none w.r.t. its running statistics.
+    """
+    x = input.transpose(0, 1)  # channels first
+    shape = (-1, *(1,) * (x.ndim - 1))
+    weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
     if not training:
-        return batch_norm(
-            input, running_mean, running_var, weight, bias, training, momentum, eps
-        )
-    # Layer norm over all but the channel dim, which is swapped to the front.
-    x = input.transpose(0, 1)
+        out = (x - running_mean.view(shape)) * (running_var.view(shape) + eps).rsqrt()
+        out = out if weight is None else out * weight
+        return (out if bias is None else out + bias).transpose(0, 1)
     # The op's update, with its derivatives. PyTorch takes both statistics or none.
     if running_mean is not None and running_var is not None:
         running_mean.copy_(running_mean.lerp(x.flatten(1).mean(1), momentum))
         running_var.copy_(running_var.lerp(x.flatten(1).var(1), momentum))
-    shape = (-1, *(1,) * (x.ndim - 1))
-    weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
+    # Layer norm over all but the channel dim.
     return _layer_norm(x, x.shape[1:], weight, bias, eps).transpose(0, 1)
 
 
@@ -181,6 +185,7 @@ class DifferentiableSubstitutes(TorchFunctionMode):
         # (pytorch/pytorch#175754; the pending fix raises instead).
         layer_norm: _layer_norm,
         # ``batch_norm``'s in training mode is wrong or raises (pytorch/pytorch#186256).
+        # The op has no derivative w.r.t. its running statistics.
         batch_norm: _batch_norm,
         # Autograd cannot differentiate ``embedding`` twice w.r.t. ``weight``.
         embedding: _embedding,

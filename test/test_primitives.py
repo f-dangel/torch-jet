@@ -401,9 +401,8 @@ def _bn_variant(
 ) -> dict[str, Any]:
     """Batch norm at ``shape`` (see :func:`_norm_cases`).
 
-    Eval-mode batch norm is affine, so the generic oracle (reverse-mode AD of
-    the fused op) is exact. The running statistics are closed-over plain
-    tensors (never jets), like module buffers. Training mode has none.
+    In eval mode, the running statistics are constants and no arguments of the
+    jet, like the buffers of a module. In training mode, they are ``None``.
     """
     C = shape[1]
     stats = lambda kw: (randn(C, **kw), rand(C, **kw) + 0.5)  # noqa: E731
@@ -1415,6 +1414,25 @@ def test_batch_norm_running_statistics(
     config = {"f": lambda _: f, "args_fn": lambda: (state(), rand(*shape))}
     assert_jet_matches_oracle(config, K, collapsed, device)
     assert_close(module.state_dict(), before)
+
+
+@mark.parametrize("affine", [True, False], ids=["affine", "no_affine"])
+def test_batch_norm_jet_running_statistics(
+    affine: bool, K: int, collapsed: bool, device: str
+):
+    """Eval-mode batch norm with running statistics that are jets matches the oracle.
+
+    The statistics are jets when a training step computed them.
+    """
+
+    def args() -> tuple[Tensor, ...]:
+        x, mean, var = rand(4, 3, 5), randn(3), rand(3) + 0.5
+        weight, bias = rand(3), rand(3)
+        # every argument is a jet
+        return (x, mean, var, weight, bias) if affine else (x, mean, var)
+
+    config = {"f": lambda _: batch_norm, "args_fn": args}
+    assert_jet_matches_oracle(config, K, collapsed, device)
 
 
 def test_batch_norm_training_raises(collapsed: bool, device: str):

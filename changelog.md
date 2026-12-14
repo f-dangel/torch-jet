@@ -92,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Internal
 
+- A test takes a jet through one SGD step on a model with batch norm and its
+  validation loss in eval mode, with the buffers passed in and out
+  ([PR](https://github.com/f-dangel/torch-jet/pull/371)).
 - Jets of products such as `matmul` and convolution take fewer operations per
   call from second order on
   ([PR](https://github.com/f-dangel/torch-jet/pull/369)).

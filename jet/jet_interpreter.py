@@ -84,8 +84,23 @@ class JetInterpreter(Interpreter):
     def placeholder(
         self, target: Target, args: tuple[Argument, ...], kwargs: dict[str, Any]
     ) -> Any:
-        """Wrap each placeholder value in a ``JetTuple``."""
+        """Wrap each placeholder value in a ``JetTuple``, unless it is constant.
+
+        A value whose coefficients are all ``None`` does not change along the
+        path. Its primal enters the graph as a plain tensor, like a tensor that
+        the function closes over, so ops on it run natively.
+
+        Args:
+            target: The name of the placeholder.
+            args: Positional arguments of the node.
+            kwargs: Keyword arguments of the node.
+
+        Returns:
+            The value as a ``JetTuple``, or its primal if it is constant.
+        """
         value = super().placeholder(target, args, kwargs)
+        if len(value) > 1 and all(c is None for c in value[1:]):
+            return value[0]
         return JetTuple(value, collapsed=self.collapsed)
 
     def call_function(

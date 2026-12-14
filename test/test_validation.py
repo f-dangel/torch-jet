@@ -4,7 +4,7 @@ The validator is independent of the rest of the jet pipeline; these tests
 exercise it directly without going through jet().
 """
 
-from pytest import mark, raises
+from pytest import raises
 from torch import zeros
 
 from jet.validation import validate_input_jet
@@ -51,22 +51,19 @@ def test_validate_rejects_non_tensor_in_tuple():
 
 
 def test_validate_accepts_symbolic_zero_coefficients():
-    """``None`` above order one is accepted; ``K`` and ``R`` are still found."""
+    """``None`` coefficients are accepted; ``K`` and ``R`` are still found."""
     mock = (zeros(2),)
-    leaves, K, R = validate_input_jet(
-        mock, ((zeros(2), zeros(2), None),), collapsed=False
-    )
-    assert (K, R) == (2, None) and leaves[0][2] is None
-    K, R = 3, 4  # collapsed: c_1 is batched over the directions, c_2 and c_3 None
-    args = ((zeros(2), zeros(R, 2), *[None] * (K - 1)),)
+    leaves, K, R = validate_input_jet(mock, ((zeros(2), None, None),), collapsed=False)
+    assert (K, R) == (2, None) and leaves[0][1:] == (None, None)
+    K, R = 3, 4  # collapsed: only c_2 carries the directions
+    args = ((zeros(2), None, zeros(R, 2), None),)
     assert validate_input_jet(mock, args, collapsed=True)[1:] == (K, R)
 
 
-@mark.parametrize("args", [(None, zeros(3)), (zeros(3), None, zeros(3))])
-def test_validate_rejects_none_primal_or_c1(args: tuple):
-    """The primal and ``c_1`` must be tensors."""
+def test_validate_rejects_none_primal():
+    """The primal must be a tensor."""
     with raises(ValueError, match="a tensor or None"):
-        validate_input_jet((zeros(3),), (args,), collapsed=False)
+        validate_input_jet((zeros(3),), ((None, zeros(3)),), collapsed=False)
 
 
 def test_validate_rejects_wrong_primal_shape():

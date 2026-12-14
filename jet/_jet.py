@@ -40,11 +40,13 @@ def jet(
       smaller tensors through the graph. Requires ``K >= 2`` and ``R`` may
       vary per call.
 
-    In either mode an input coefficient of order two or higher may be ``None``:
-    a symbolic zero, a coefficient known to vanish by construction (the second
-    coefficient of a Laplacian's input jet, say). The rules skip every term it
-    would contribute instead of computing it on zeros. The output never
-    contains ``None``.
+    In either mode an input coefficient may be ``None``: a symbolic zero, a
+    coefficient known to vanish by construction (the second coefficient of a
+    Laplacian's input jet, say). The rules skip every term it would contribute
+    instead of computing it on zeros. An input whose coefficients are all
+    ``None`` is a constant, e.g. integer labels. Ops on it run as in ``f``, so
+    they need no rule. Collapsed mode needs a tensor among ``c_1..c_{K-1}`` of
+    at least one input, which carries ``R``. The output never contains ``None``.
 
     ``f`` may read tensors that it closes over, e.g. the parameters of a module,
     but it must not write in place into them or into its arguments, because a
@@ -119,7 +121,7 @@ def jet(
         ...     counter = counter.clone().add_(1)
         ...     return x * counter, counter
         >>> jet_g = jet(g, (zeros(1), zeros(1)))
-        >>> (g0, g1), (c0, c1) = jet_g((zeros(1), zeros(1)), (x0, x1))
+        >>> (g0, g1), (c0, c1) = jet_g((zeros(1), None), (x0, x1))  # a constant
         >>> assert c0.allclose(Tensor([1.0])) and g0.allclose(x0)
 
         **Batch norm in training mode**

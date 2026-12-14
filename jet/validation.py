@@ -12,8 +12,9 @@ against ``mock_args``'s structure and the per-mode shape rules:
   ``(R, *S)`` with shared ``R`` across all leaves; ``c_K`` has shape ``S`` (the
   collapsed slot). Requires ``K >= 2``.
 
-In either mode a coefficient of order two or higher may be ``None``: a symbolic
-zero, skipped by the shape checks and by the rules (see :func:`jet.jet`).
+In either mode a coefficient may be ``None``: a symbolic zero, skipped by the
+shape checks and by the rules (see :func:`jet.jet`). Collapsed mode needs a
+tensor among ``c_1..c_{K-1}`` of at least one leaf, which carries ``R``.
 
 Structural traversal is delegated to PyTorch's pytree machinery (``tree_flatten``
 plus ``TreeSpec.flatten_up_to``) which raises ``"Node type/arity mismatch"``
@@ -48,7 +49,8 @@ def validate_input_jet(
     Raises:
         ValueError: If ``args``' pytree structure differs from ``mock``'s
             (raised by ``flatten_up_to``), if arity (``K``) is inconsistent
-            across leaves, or if any coefficient has the wrong shape.
+            across leaves, if any coefficient has the wrong shape, or if no
+            coefficient carries ``R`` in collapsed mode.
     """
     mock_leaves, in_spec = tree_flatten(mock)
     if not mock_leaves:
@@ -71,6 +73,11 @@ def validate_input_jet(
         # for-loop ran at least once and _validate_jet_leaf set K_seen.
         # Explicit raise (not assert) so the contract survives ``python -O``.
         raise RuntimeError("internal: K_seen is None after validation loop.")
+    if collapsed and R_seen is None:
+        raise ValueError(
+            "collapsed mode needs a tensor among the coefficients c_1, ..., "
+            "c_{K-1} of at least one leaf: they carry the number of directions R."
+        )
     return arg_leaves, K_seen, R_seen
 
 
@@ -84,8 +91,8 @@ def _validate_jet_leaf(
 
     Args:
         mock: The expected primal shape (one tensor leaf of ``mock_args``).
-        arg: Candidate jet tuple ``(primal, c_1, ..., c_K)`` of tensors; the
-            coefficients of order two and higher may be ``None``.
+        arg: Candidate jet tuple ``(primal, c_1, ..., c_K)`` of tensors; a
+            coefficient may be ``None``.
         collapsed: Whether to apply the collapsed-mode shape rules.
         K_seen: Derivative order observed at an earlier leaf, or ``None`` if
             this is the first leaf.
@@ -114,8 +121,8 @@ def _validate_jet_leaf(
         )
     if not _is_jet_leaf(arg):
         raise ValueError(
-            "the primal and c_1 of a jet tuple must be tensors and every higher "
-            "coefficient a tensor or None (a symbolic zero); got types "
+            "the primal of a jet tuple must be a tensor and every coefficient "
+            "a tensor or None (a symbolic zero); got types "
             f"{[type(e).__name__ for e in arg]}."
         )
 
@@ -139,8 +146,7 @@ def _validate_jet_leaf(
         )
     R = _check_coeffs(coeffs, mock, collapsed)
     # Cross-leaf R consistency. R is None in standard mode (no batched coeffs)
-    # and in collapsed mode it is always non-None given K >= 2 (enforced above)
-    # because c_1 is then batched and _check_coeffs's first iteration sets R.
+    # and for a collapsed leaf whose batched coefficients are all None.
     if R is not None and R_seen is not None and R != R_seen:
         raise ValueError(
             f"leaf's R={R} disagrees with R={R_seen} from an earlier leaf; "
@@ -158,11 +164,11 @@ def _check_coeffs(
     - Collapsed mode: ``c_1..c_{K-1}`` have shape ``(R, *mock.shape)`` with
       shared ``R`` within the leaf; ``c_K`` has ``mock.shape`` (collapsed
       slot).
-    - A ``None`` coefficient (a symbolic zero) has no shape and is skipped;
-      ``c_1`` is always a tensor, so ``R`` is still found.
+    - A ``None`` coefficient (a symbolic zero) has no shape and is skipped.
 
-    Returns the leaf's ``R`` (collapsed mode with ``K >= 2``) for the caller
-    to cross-check against other leaves, or ``None`` otherwise.
+    Returns the leaf's ``R`` (collapsed mode, read off a batched coefficient
+    that is a tensor) for the caller to cross-check against other leaves, or
+    ``None`` otherwise.
 
     Raises:
         ValueError: If any coefficient violates its expected shape -- in

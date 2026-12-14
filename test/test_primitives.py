@@ -1427,8 +1427,9 @@ def test_batch_norm_jet_running_statistics(
 
     def args() -> tuple[Tensor, ...]:
         x, mean, var = rand(4, 3, 5), randn(3), rand(3) + 0.5
-        # every argument is a jet, with ``affine`` also weight and bias
-        return (x, mean, var, rand(3), rand(3)) if affine else (x, mean, var)
+        weight, bias = rand(3), rand(3)
+        # every argument is a jet
+        return (x, mean, var, weight, bias) if affine else (x, mean, var)
 
     config = {"f": lambda _: batch_norm, "args_fn": args}
     assert_jet_matches_oracle(config, K, collapsed, device)

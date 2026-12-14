@@ -117,9 +117,9 @@ def _batch_norm(
     # update like every other op. ``no_grad`` only hides it from a
     # ``torch.func.grad`` inside the traced function, as the op does.
     with no_grad():
-        running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
+        running_mean.copy_(running_mean.lerp(mean, momentum))
         unbiased = var * (count / (count - 1))
-        running_var.copy_((1 - momentum) * running_var + momentum * unbiased)
+        running_var.copy_(running_var.lerp(unbiased, momentum))
     out = centered * (var + eps).rsqrt().view(shape)
     out = out if weight is None else out * weight.view(shape)
     return out if bias is None else out + bias.view(shape)

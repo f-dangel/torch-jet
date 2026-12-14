@@ -22,7 +22,7 @@ from torch.fx.node import Argument, Target
 from torch.utils._pytree import tree_leaves, tree_map
 
 from jet._rules import RULES
-from jet.primitives import JetTuple, _has_jet_arg, _slot_shape
+from jet.primitives import JetTuple, _has_jet_arg, _is_batched, _slot_shape
 from jet.utils import Jet, PyTree
 
 
@@ -66,6 +66,8 @@ class JetInterpreter(Interpreter):
         """Initialize the JetInterpreter."""
         super().__init__(module)
         self.collapsed: bool = collapsed
+        #: The number of directions of the current run (``None`` in standard mode).
+        self.R: int | None = None
 
     def run(self, K: int, R: int | None, *args: Tensor, **kwargs: Any) -> PyTree[Jet]:
         """Run the graph, then unwrap interpreter-internal jet types.
@@ -73,8 +75,9 @@ class JetInterpreter(Interpreter):
         ``K`` and ``R`` come from the validator that already inspected
         ``args``; passing them explicitly avoids re-deriving them from
         ``args[0]`` here. Used by :meth:`_normalize` to expand constant
-        outputs to the right shapes.
+        outputs to the right shapes, and ``R`` by :meth:`_check_output`.
         """
+        self.R = R
         result = super().run(*args, **kwargs)
         return _mutable(self._normalize(result, K, R))
 
@@ -108,24 +111,57 @@ class JetInterpreter(Interpreter):
                     f"No jet rule for {target}. Please file an issue."
                 )
             result = rule(*args, **kwargs)
-            self._check_collapsed(result, target)
+            self._check_output(result, target)
             return result
         return super().call_function(target, args, kwargs)
 
-    def _check_collapsed(self, result: Any, target: Target) -> None:
-        """Assert every ``JetTuple`` a rule returns matches the run's mode.
+    def _check_output(self, result: Any, target: Target) -> None:
+        """Check the mode and the coefficient shapes of every jet a rule returns.
 
-        A single, central guard: if a rule builds its output with the wrong
-        ``collapsed`` flag, the mismatch is caught here -- at the dispatch site,
-        naming the op -- instead of surfacing later as an opaque shape error.
+        A single, central guard at the dispatch site, which names the op. A
+        coefficient that is smaller than its primal would otherwise broadcast
+        in the next op, or be summed, and give a wrong result without an error.
+
+        Args:
+            result: What the rule returned: a ``JetTuple``, a constant, or a
+                tuple or list of them (an op with several outputs). Only the
+                ``JetTuple`` entries are checked, and of these only the tensor
+                coefficients (a ``None`` is a symbolic zero and has no shape).
+            target: The op whose rule returned ``result``.
+
+        Raises:
+            RuntimeError: If a ``JetTuple`` has the wrong ``collapsed`` flag, or
+                a coefficient whose shape is not the one its primal implies:
+                ``(R, *primal.shape)`` for a collapsed ``c_1..c_{K-1}``,
+                ``primal.shape`` otherwise.
         """
-        for leaf in tree_leaves(result, is_leaf=lambda x: isinstance(x, JetTuple)):
-            if isinstance(leaf, JetTuple) and leaf.collapsed != self.collapsed:
+        if isinstance(result, JetTuple):  # most ops; skips the tree traversal
+            leaves = (result,)
+        else:
+            leaves = tree_leaves(result, is_leaf=lambda x: isinstance(x, JetTuple))
+        for leaf in leaves:
+            if not isinstance(leaf, JetTuple):
+                continue
+            if leaf.collapsed != self.collapsed:
                 raise RuntimeError(
                     f"the jet rule for {target} returned a JetTuple with "
                     f"collapsed={leaf.collapsed}, but the interpreter is running "
                     f"in collapsed={self.collapsed} mode"
                 )
+            shape, K = leaf[0].shape, len(leaf) - 1
+            for k, c in enumerate(leaf[1:], start=1):
+                if c is None:
+                    continue
+                batched = _is_batched(k, K, self.collapsed)
+                expected = (self.R, *shape) if batched else shape
+                if c.shape != expected:
+                    raise RuntimeError(
+                        f"the jet rule for {target} returned a coefficient of "
+                        f"order {k} with shape {tuple(c.shape)}, expected "
+                        f"{tuple(expected)} for a primal of shape {tuple(shape)}. "
+                        "This is a bug in torch-jet. Please report it at "
+                        "https://github.com/f-dangel/torch-jet/issues."
+                    )
 
     def _normalize(
         self, result: PyTree[JetTuple | Tensor], K: int, R: int | None

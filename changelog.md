@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- A jet raises an error if one of its rules returns a Taylor coefficient of the
+  wrong shape. Such a bug in a rule could give a wrong result without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/384)).
 - Batch norm:
   - In training mode without running statistics (`track_running_stats=False`)
     ([PR](https://github.com/f-dangel/torch-jet/pull/169),

@@ -6,6 +6,7 @@ from typing import Any, Callable, Sequence
 from pytest import raises, skip
 from torch import (
     Tensor,
+    addcmul,
     arange,
     dtype,
     float32,
@@ -370,6 +371,18 @@ SCALAR_OUTPUT_CASES = [
         "f": _stateless(lambda x: x * sin(x)),
         "args_fn": lambda: (rand(3),),
         "id": "x-sin-x",
+    },
+    # the fused ``addcmul`` with a summand larger than the product ...
+    {
+        "f": _stateless(lambda x: addcmul(x.expand(4, 3), x, sin(x))),
+        "args_fn": lambda: (rand(3),),
+        "id": "addcmul-larger-summand",
+    },
+    # ... and with a product larger than the summand
+    {
+        "f": _stateless(lambda x: addcmul(sin(x), x.expand(4, 3), x.expand(4, 3))),
+        "args_fn": lambda: (rand(3),),
+        "id": "addcmul-larger-product",
     },
 ]
 

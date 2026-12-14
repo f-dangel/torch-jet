@@ -121,6 +121,30 @@ def jet(
         >>> jet_g = jet(g, (zeros(1), zeros(1)))
         >>> (g0, g1), (c0, c1) = jet_g((zeros(1), zeros(1)), (x0, x1))
         >>> assert c0.allclose(Tensor([1.0])) and g0.allclose(x0)
+
+        **Batch norm in training mode**
+
+        In training mode, batch norm updates its running mean and variance,
+        which the model keeps in buffers. The new values depend on the input,
+        so they have Taylor coefficients too. As with the in-place write above,
+        pass the buffers as an argument, clone them, and return them. They
+        then come back as jets.
+
+        >>> from torch import rand, zeros_like
+        >>> from torch.func import functional_call
+        >>> from torch.nn import BatchNorm1d
+        >>> model = BatchNorm1d(3)
+        >>> def f(buffers, x):
+        ...     buffers = {name: b.clone() for name, b in buffers.items()}
+        ...     return functional_call(model, buffers, (x,)), buffers
+        >>> buffers, x, v = dict(model.named_buffers()), rand(4, 3), rand(4, 3)
+        >>> jet_f = jet(f, (buffers, x))
+        >>> jet_buffers = {name: (b, zeros_like(b)) for name, b in buffers.items()}
+        >>> (f0, f1), new_buffers = jet_f(jet_buffers, (x, v))
+        >>> mean0, mean1 = new_buffers["running_mean"]
+        >>> # The new mean is (1 - momentum) * old mean + momentum * x.mean(0),
+        >>> # so its first Taylor coefficient is momentum * v.mean(0).
+        >>> assert mean1.allclose(model.momentum * v.mean(0))
     """
     # Attention is traced on its math path. A fused kernel cannot propagate
     # Taylor coefficients, which need the softmax structure explicit, and its

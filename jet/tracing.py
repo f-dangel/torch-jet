@@ -112,9 +112,9 @@ def _batch_norm(
     centered = input - mean.view(shape)
     var = (centered**2).mean(dims)
     count = input.numel() // input.shape[1]
-    # The op's own side effect. A jet propagates it like every other op.
-    # ``no_grad`` only hides it from a ``torch.func.grad`` inside the traced
-    # function, which does not differentiate the op's update either.
+    # The op's own side effect. A jet ignores ``no_grad`` and propagates the
+    # update like every other op. ``no_grad`` only hides it from a
+    # ``torch.func.grad`` inside the traced function, as the op does.
     with no_grad():
         running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
         unbiased = var * (count / (count - 1))

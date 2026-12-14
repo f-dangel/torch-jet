@@ -123,8 +123,8 @@ class JetInterpreter(Interpreter):
         in the next op, or be summed, and give a wrong result without an error.
 
         Args:
-            result: What the rule returned: a ``JetTuple``, a constant, or a
-                tuple or list of them (an op with several outputs). Only the
+            result: What the rule returned: a ``JetTuple``, a constant, ``None``,
+                or a tuple or list of them (an op with several outputs). Only the
                 ``JetTuple`` entries are checked, and of these only the tensor
                 coefficients (a ``None`` is a symbolic zero and has no shape).
             target: The op whose rule returned ``result``.

@@ -207,3 +207,9 @@ def test_write_out_batch_norm(shape: tuple, affine: str, training: bool, tracked
     assert_close(tuple(mod(x, mean, var)), f(x, mean, var))
     fused = any("batch_norm" in str(node.target) for node in mod.graph.nodes)
     assert fused != (training and tracked)
+
+
+def test_write_out_refuses_untraced_statistics():
+    """Running statistics that a trace does not follow raise a clear error."""
+    with _WriteOut(), raises(NotImplementedError, match="buffers as an argument"):
+        capture_graph(BatchNorm1d(3), (rand(4, 3),))

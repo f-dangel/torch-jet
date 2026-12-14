@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- A jet raises an error if one of its rules returns a Taylor coefficient of the
+  wrong shape. Such a bug in a rule could give a wrong result without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/384)).
 - `jet`, `capture_graph` and `freeze` raise a clear error for a function that
   needs the value of a tensor that the trace computes, e.g. in `float(t)`, or
   in batch norm in training mode with `momentum=None` and its buffers passed in

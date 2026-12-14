@@ -1,11 +1,15 @@
 """Tests for jet/_jet.py (the jet() / _rev_jet transforms)."""
 
-from pytest import mark, raises
-from torch import manual_seed, rand, searchsorted, sin, tensor, zeros, zeros_like
+from re import escape
+
+from pytest import MonkeyPatch, mark, raises
+from torch import manual_seed, ops, rand, searchsorted, sin, tensor, zeros, zeros_like
 from torch.testing import assert_close
 
 from jet import jet
 from jet._jet import _uncollapsed_via_vmap
+from jet._rules import RULES
+from jet.primitives import JetTuple
 from test.utils import make_jet_args, rev_collapsed_jet
 
 
@@ -53,6 +57,33 @@ def test_jet_by_keyword_without_rule_raises():
 
     with raises(NotImplementedError, match="No jet rule"):
         jet_f((order, zeros_like(order)))
+
+
+def test_jet_raises_for_rule_output_of_wrong_shape(
+    monkeypatch: MonkeyPatch, collapsed: bool
+):
+    """A rule that returns a coefficient smaller than its primal makes a jet raise.
+
+    Without the error, ``sum`` would add up three entries of each coefficient
+    instead of twelve, and the jet would return wrong numbers.
+    """
+
+    def expand_primal_only(self: JetTuple, size: list[int]) -> JetTuple:
+        """A wrong rule for ``expand``: it leaves the coefficients as they are."""
+        return JetTuple((self[0].expand(size), *self[1:]), collapsed=self.collapsed)
+
+    monkeypatch.setitem(RULES, ops.aten.expand.default, expand_primal_only)
+    x = rand(3)
+    jet_f = jet(lambda x: x.expand(4, 3).sum(), (x,), collapsed=collapsed)
+    # The first coefficient has shape (3,), or (R, 3) = (2, 3) in collapsed mode.
+    observed, expected = ("(2, 3)", "(2, 4, 3)") if collapsed else ("(3,)", "(4, 3)")
+    message = (
+        "aten.expand.default returned a coefficient of order 1 with shape "
+        f"{observed}, expected {expected} for a primal of shape (4, 3). "
+        "This is a bug in torch-jet"
+    )
+    with raises(RuntimeError, match=escape(message)):
+        jet_f(*make_jet_args((x,), K=2, collapsed=collapsed))
 
 
 def test_jet_rejects_unsupported_tuple_dict_signature():

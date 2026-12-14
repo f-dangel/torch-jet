@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Without running statistics (`track_running_stats=False`)
     ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
   - With running statistics, if the model's buffers are passed in and returned
-    (`torch.func.functional_call`). The new statistics are part of the jet
-    ([PR](https://github.com/f-dangel/torch-jet/pull/363)).
+    (`torch.func.functional_call`). The new statistics are part of the jet. The
+    docstring of `jet` has an example
+    ([PR](https://github.com/f-dangel/torch-jet/pull/363),
+    [PR](https://github.com/f-dangel/torch-jet/pull/382)).
 - The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
   `x + a * y`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).

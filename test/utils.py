@@ -86,11 +86,16 @@ def _batch_norm(
     eps: float = 1e-5,
 ) -> Tensor:
     """``batch_norm`` on batch statistics, from its definition (pytorch/pytorch#186256)."""
-    if not training or running_mean is not None or running_var is not None:
-        stats = (running_mean, running_var)
-        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
+    if not training:
+        return batch_norm(
+            input, running_mean, running_var, weight, bias, training, momentum, eps
+        )
     # Layer norm over all but the channel dim, which is swapped to the front.
     x = input.transpose(0, 1)
+    # The op's update, with its derivatives. PyTorch takes both statistics or none.
+    if running_mean is not None and running_var is not None:
+        running_mean.copy_(running_mean.lerp(x.flatten(1).mean(1), momentum))
+        running_var.copy_(running_var.lerp(x.flatten(1).var(1), momentum))
     shape = (-1, *(1,) * (x.ndim - 1))
     weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
     return _layer_norm(x, x.shape[1:], weight, bias, eps).transpose(0, 1)

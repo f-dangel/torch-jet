@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- Batch norm in training mode:
+  - Without running statistics (`track_running_stats=False`)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
+  - With running statistics, if the model's buffers are passed in and returned
+    (`torch.func.functional_call`). The new statistics are part of the jet
+    ([PR](https://github.com/f-dangel/torch-jet/pull/363)).
 - The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
   `x + a * y`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
@@ -35,9 +41,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add rules for `aten.mv.default` (matrix-vector product) and
   `aten.dot.default` (dot product of two vectors)
   ([PR](https://github.com/f-dangel/torch-jet/pull/358)).
-- Rule for batch norm in training mode without running statistics
-  (`track_running_stats=False`)
-  ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
 
 ### Fixed/Removed
 

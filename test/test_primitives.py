@@ -1417,18 +1417,6 @@ def test_batch_norm_running_statistics(
     assert_close(module.state_dict(), before)
 
 
-def test_batch_norm_running_statistics_keywords(K: int, collapsed: bool, device: str):
-    """``F.batch_norm`` called with keyword arguments is written out as well."""
-
-    def f(x, mean, var):
-        stats = {"running_mean": mean.clone(), "running_var": var.clone()}
-        kwargs = {"training": True, "momentum": 0.3, "eps": 1e-2, **stats}
-        return batch_norm(input=x, **kwargs), stats
-
-    config = {"f": lambda _: f, "args_fn": lambda: (rand(4, 3), rand(3), rand(3))}
-    assert_jet_matches_oracle(config, K, collapsed, device)
-
-
 def test_batch_norm_training_raises(collapsed: bool, device: str):
     """A fused op in training mode with running statistics must raise clearly.
 

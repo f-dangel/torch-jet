@@ -110,7 +110,7 @@ USETEX = which("latex") is not None  # use LaTeX in figures if available
 # - $\epsilon = -\frac{1}{N}$ removes the group from the loss, as if we had deleted
 #   it from the data set and trained on $\mathbb{D} \setminus \mathbb{G}$.
 #
-# In between, a negative $\epsilon$ down-weights the group, and a positive
+# In general, a negative $\epsilon$ down-weights the group, and a positive
 # $\epsilon$ up-weights it. The weight $\frac{1}{N} + \epsilon$ of a data point in
 # the group must not be negative, so $\epsilon \ge -\frac{1}{N}$.
 #
@@ -190,7 +190,7 @@ def theta_star(eps: Tensor) -> Tensor:
         The parameters that minimize the perturbed training loss. Has shape `[2]`.
     """
     weights = 1 / N + eps * IN_GROUP
-    reg = weights.sum() * LAMBDA * eye(2, dtype=DTYPE)
+    reg = (1 + eps * G) * LAMBDA * eye(2, dtype=DTYPE)
     return solve(Phi.T @ (weights.unsqueeze(1) * Phi) + reg, Phi.T @ (weights * y))
 
 
@@ -339,12 +339,12 @@ for k, theta_k in enumerate(theta_jet):
 # the coefficients $\boldsymbol{\theta}_0, \dots, \boldsymbol{\theta}_k$:
 
 
-def taylor(coefficients: tuple[Tensor, ...], eps: float) -> Tensor:
+def taylor(coefficients: tuple[Tensor, ...], eps: Tensor) -> Tensor:
     """Evaluate a Taylor expansion around zero.
 
     Args:
         coefficients: The Taylor coefficients, starting with order zero.
-        eps: The point at which to evaluate the expansion.
+        eps: The point at which to evaluate the expansion, or a tensor of points.
 
     Returns:
         The value of the Taylor expansion at `eps`.
@@ -390,12 +390,11 @@ with plt.rc_context(bundles.neurips2024(usetex=USETEX)):
 
 # %%
 #
-# The parameter response is a curve and the
-# first-order approximation moves along the tangent of this curve at $\epsilon =
-# 0$. It leaves the curve and does not go far enough. Each additional order brings
-# the approximation closer to the exact result. Removing the whole group is a large
-# perturbation, and even the fourth-order approximation does not reach the exact
-# result.
+# The parameter response is a curve and the first-order approximation moves along
+# the tangent of this curve at $\epsilon = 0$. It leaves the curve and does not go
+# far enough. Each additional order brings the approximation closer to the exact
+# result. Removing the whole group is a large perturbation, and even the
+# fourth-order approximation does not reach the exact result.
 
 # %%
 #
@@ -502,5 +501,5 @@ with plt.rc_context(bundles.neurips2024(usetex=USETEX)):
 # matters and higher orders follow the exact curve over a larger range of
 # $\epsilon$. The right panel shows that each additional order reduces the error for
 # every $\epsilon \neq 0$. E.g. when training without the group ($\epsilon =
-# -\frac{1}{N}$), the relative error predicted via Taylor mode is about 15 % for
-# the first-order and below 1 % for the fourth-order approximation.
+# -\frac{1}{N}$), the relative error of the test loss predicted via Taylor mode is
+# about 15 % for the first-order and below 1 % for the fourth-order approximation.

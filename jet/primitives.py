@@ -16,12 +16,13 @@ At each nonlinear collapsed op, the K-th output coefficient is computed as
 from collections.abc import Iterator, Sequence
 from functools import partial, reduce
 from math import pi, sqrt
-from operator import add, mul, sub
+from operator import mul
 from typing import Callable, Self
 
 from scipy.special import comb, factorial, stirling2
 from torch import (
     Tensor,
+    add,
     addcmul,
     addmm,
     cat,
@@ -31,16 +32,18 @@ from torch import (
     log,
     matmul,
     maximum,
+    ones,
     ops,
     sigmoid,
     sin,
+    sub,
     tanh,
     where,
     zeros,
     zeros_like,
 )
 from torch.func import vmap
-from torch.nn.functional import hardtanh
+from torch.nn.functional import gelu, hardtanh
 from torch.utils._pytree import register_pytree_node
 
 from jet.utils import integer_partitions, multiplicity
@@ -236,7 +239,7 @@ def _apply_linear(
     """
     out0 = op(self[0]) if primal is None else primal
     K = len(self) - 1
-    vop = vmap(op)
+    vop = vmap(op) if self.collapsed else None
 
     def apply(k: int) -> Tensor | None:
         c = self[k]
@@ -421,11 +424,12 @@ def _leibniz(
             if reduced:
                 term_j = term_j.sum(0)
             # Scale after the reduction, so the scaled copy is never R-sized, and
-            # skip the multiply when the binomial factor is 1 (most terms, all
-            # but the middle one at K=2): fewer graph nodes, same values.
-            if c != 1:
-                term_j = c * term_j
-            term = term_j if term is None else term + term_j
+            # inside the sum, so it never exists on its own. The first term has
+            # no sum to join; its binomial factor is 1 unless a term vanished.
+            if term is None:
+                term = term_j if c == 1 else c * term_j
+            else:
+                term = term.add(term_j, alpha=c)
         coeffs += (term,)  # ``None`` iff every term vanished: a symbolic zero
     return coeffs
 
@@ -678,42 +682,16 @@ def _sigmoid_derivatives(x0: Tensor, K: int) -> dict[int, Tensor]:
     return d
 
 
-def _threshold_derivatives(
-    x0: Tensor, threshold: float, value: float, K: int
-) -> dict[int, Tensor | None]:
-    """Compute ``threshold(x0, threshold, value)`` and its derivatives up to order *K*.
-
-    ``threshold`` keeps ``x0`` where ``x0 > threshold`` and replaces it by
-    ``value`` elsewhere, so it is piecewise linear: its first derivative is the
-    indicator ``x0 > threshold`` (strict, so the kink gets subgradient ``0``,
-    matching PyTorch's autograd) and every higher derivative vanishes.
-    Returning ``None`` for orders ``>= 2`` lets Faà di Bruno skip those
-    structurally-zero terms; the only surviving order-``k`` term is the linear
-    one, ``(x0 > threshold) * c_k``. ``relu`` is the special case ``(0, 0)``.
-    """
-    d: dict[int, Tensor | None] = {0: ops.aten.threshold.default(x0, threshold, value)}
-    if K >= 1:
-        d[1] = (x0 > threshold).to(x0.dtype)
-    for k in range(2, K + 1):
-        d[k] = None
-    return d
-
-
-def _relu_derivatives(x0: Tensor, K: int) -> dict[int, Tensor | None]:
-    """Compute ``relu(x0) = threshold(x0, 0, 0)`` and its derivatives up to order *K*."""
-    return _threshold_derivatives(x0, 0.0, 0.0, K)
-
-
 def _hardtanh_derivatives(
     x0: Tensor, min_val: float, max_val: float, K: int
 ) -> dict[int, Tensor | None]:
     """Compute ``hardtanh(x0, min_val, max_val)`` and its derivatives up to order *K*.
 
     Hardtanh clamps to ``[min_val, max_val]`` and is piecewise linear, so its
-    first derivative is the indicator ``min_val < x0 < max_val`` (strict, as in
-    PyTorch's autograd, so both kinks get subgradient ``0``) and every higher
-    derivative vanishes (``None``, see :func:`_threshold_derivatives`). ``relu6`` is
-    the special case ``(0, 6)``.
+    first derivative is the indicator ``min_val < x0 < max_val`` (strict, so
+    both kinks get subgradient ``0``) and every higher derivative vanishes.
+    Returning ``None`` for orders ``>= 2`` lets Faà di Bruno skip those
+    structurally-zero terms. ``relu6`` is the special case ``(0, 6)``.
     """
     d: dict[int, Tensor | None] = {0: hardtanh(x0, min_val, max_val)}
     if K >= 1:
@@ -739,7 +717,7 @@ def _hardswish_derivatives(x0: Tensor, K: int) -> dict[int, Tensor | None]:
     By the Leibniz rule, ``hardswish^(k) = x0 * hardsigmoid^(k) + k *
     hardsigmoid^(k-1)``, so orders 1 and 2 come from
     :func:`_hardsigmoid_derivatives` and every higher order vanishes (``None``,
-    see :func:`_threshold_derivatives`).
+    see :func:`_hardtanh_derivatives`).
     """
     h = _hardsigmoid_derivatives(x0, K)
     d: dict[int, Tensor | None] = {0: x0 * h[0]}
@@ -773,13 +751,18 @@ def _gelu_exact_derivatives(x0: Tensor, K: int) -> dict[int, Tensor]:
     with the probabilists' Hermite polynomials ``He_0 = 1``, ``He_1 = x``,
     ``He_n = x He_{n-1} - (n-1) He_{n-2}``, the Leibniz rule on ``x Phi``
     gives ``gelu^(n) = (-1)^(n-1) phi (He_n - He_{n-2})`` for ``n >= 2``
-    (e.g. ``gelu'' = phi (2 - x^2)``).
+    (e.g. ``gelu'' = phi (2 - x^2)``). The value and ``gelu'`` come from
+    PyTorch's kernels: ``gelu_backward`` scales its first argument, here
+    ones, by ``gelu'``.
     """
-    cdf = 0.5 * (1 + erf(x0 / sqrt(2)))
-    d = {0: x0 * cdf}
+    d = {0: gelu(x0)}
     if K >= 1:
+        # An expanded scalar takes no memory; a 0-dim one fails under ``vmap``
+        # (https://github.com/pytorch/pytorch/issues/209428).
+        one = ones((), dtype=x0.dtype, device=x0.device).expand(x0.shape)
+        d[1] = ops.aten.gelu_backward.default(one, x0)
+    if K >= 2:
         pdf = exp(-0.5 * x0**2) / sqrt(2 * pi)
-        d[1] = cdf + x0 * pdf
         he_prev, he = 1.0, x0  # He_{n-2}, He_{n-1}
         for n in range(2, K + 1):
             he_next = x0 * he - (n - 1) * he_prev
@@ -963,12 +946,15 @@ def jet_pow(self: JetTuple, exponent: float | int) -> JetTuple:
     return _elementwise(self, lambda x, k: _pow_derivatives(x, exponent, k))
 
 
-# --- Hardtanh ---
+# --- Piecewise-linear activations ---
+#
+# Such an op is linear on each piece, so a coefficient passes with the slope of
+# the piece the primal is on: the op's backward kernel applied to the coefficient.
 
 
 def jet_hardtanh(
-    self: Tensor | JetTuple, min_val: float = -1.0, max_val: float = 1.0
-) -> Tensor | JetTuple:
+    self: JetTuple, min_val: float = -1.0, max_val: float = 1.0
+) -> JetTuple:
     """Taylor-mode arithmetic for ``aten.hardtanh(self, min_val, max_val)``.
 
     Args:
@@ -979,18 +965,18 @@ def jet_hardtanh(
     Returns:
         The value and its Taylor coefficients.
     """
-    return _elementwise(
-        self, lambda x, k: _hardtanh_derivatives(x, min_val, max_val, k)
-    )
+    x0 = self[0]
+
+    def slope(c: Tensor) -> Tensor:
+        return ops.aten.hardtanh_backward.default(c, x0, min_val, max_val)
+
+    return _apply_linear(self, slope, primal=hardtanh(x0, min_val, max_val))
 
 
-# --- Threshold ---
-
-
-def jet_threshold(
-    self: Tensor | JetTuple, threshold: float, value: float
-) -> Tensor | JetTuple:
+def jet_threshold(self: JetTuple, threshold: float, value: float) -> JetTuple:
     """Taylor-mode arithmetic for ``aten.threshold(self, threshold, value)``.
+
+    ``relu`` is the special case ``(0, 0)``.
 
     Args:
         self: The primal and its Taylor coefficients.
@@ -1000,9 +986,13 @@ def jet_threshold(
     Returns:
         The value and its Taylor coefficients.
     """
-    return _elementwise(
-        self, lambda x, k: _threshold_derivatives(x, threshold, value, k)
-    )
+    x0 = self[0]
+
+    def slope(c: Tensor) -> Tensor:
+        return ops.aten.threshold_backward.default(c, x0, threshold)
+
+    primal = ops.aten.threshold.default(x0, threshold, value)
+    return _apply_linear(self, slope, primal=primal)
 
 
 # --- Arithmetic ---
@@ -1013,20 +1003,16 @@ def _addsub(
     other: Tensor | JetTuple | float | int,
     op: Callable[[Tensor, Tensor], Tensor],
     neg: Callable[[Tensor], Tensor],
-    alpha: float | int = 1,
 ) -> Tensor | JetTuple | float | int:
     """Shared body for the additive rules ``add`` and ``sub``.
 
     Additive ops are linear, so a one-sided jet maps coefficient-wise (the
-    constant operand contributes only to the primal). ``neg`` flips the sign of
-    the coefficients when the jet is the *second* operand of a subtraction
-    (``self - other`` differentiates ``other`` with a minus); it is the identity
-    for ``add``. Mode-agnostic: the broadcast helper and constructor follow the
-    jet operand's ``collapsed`` flag. ``alpha`` scales ``other`` through the
-    ``mul`` rule first (``self ± alpha * other``).
+    constant operand contributes only to the primal). ``op`` computes ``self ±
+    alpha * other``, and ``neg`` is ``op(0, ·)``: the coefficient of the result
+    when the jet is the *second* operand (``± alpha`` times its own; the
+    identity for a plain ``add``). Mode-agnostic: the broadcast helper and
+    constructor follow the jet operand's ``collapsed`` flag.
     """
-    if alpha != 1:
-        other = jet_mul(other, alpha)
     self_is = isinstance(self, JetTuple)
     other_is = isinstance(other, JetTuple)
     if self_is and other_is:
@@ -1060,7 +1046,8 @@ def jet_add(
         The value and its Taylor coefficients, or a plain constant when both
         operands are constants.
     """
-    return _addsub(self, other, add, lambda c: c, alpha)
+    scale = (lambda c: c) if alpha == 1 else (lambda c: alpha * c)
+    return _addsub(self, other, partial(add, alpha=alpha), scale)
 
 
 def jet_sub(
@@ -1079,7 +1066,7 @@ def jet_sub(
         The value and its Taylor coefficients, or a plain constant when both
         operands are constants.
     """
-    return _addsub(self, other, sub, lambda c: -c, alpha)
+    return _addsub(self, other, partial(sub, alpha=alpha), lambda c: -alpha * c)
 
 
 def jet_rsub(
@@ -1761,14 +1748,16 @@ def _deflinear(prim: Callable) -> Callable:
 def _deflinear_first(prim: Callable) -> Callable:
     """Build the jet rule of an op that is linear in its first tensor argument.
 
-    Like :func:`_deflinear`, but the later tensor arguments are read for their
-    shape or integer indices only, never for their values, so a jet among them
-    is replaced by its primal. E.g. ``avg_pool2d_backward(grad_output, self,
-    ...)`` spreads each entry of ``grad_output`` evenly over its window; ``self``
-    only sets the output's shape, so its coefficients cannot affect the result.
-    Contrast ``tanh_backward(grad_output, output) = grad_output * (1 -
-    output**2)``, where ``output``'s coefficients enter the product: not a
-    linear op but a composition.
+    Like :func:`_deflinear`, but the later tensor arguments are read only for
+    what their coefficients cannot change (a shape, integer indices, the piece
+    of a piecewise-linear function), so a jet among them is replaced by its
+    primal. E.g. ``avg_pool2d_backward(grad_output, self, ...)`` spreads each
+    entry of ``grad_output`` evenly over its window; ``self`` only sets the
+    output's shape. ``threshold_backward(grad_output, self, threshold)`` keeps
+    ``grad_output`` where ``self > threshold``, whatever ``self``'s
+    coefficients. Contrast ``tanh_backward(grad_output, output) = grad_output
+    * (1 - output**2)``, where ``output``'s coefficients enter the product:
+    not a linear op but a composition.
     """
 
     def rule(self, *args, **kwargs):

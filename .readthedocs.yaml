@@ -14,6 +14,7 @@ build:
 
 mkdocs:
   configuration: mkdocs.yaml
+  fail_on_warning: true # e.g. a cross-reference that does not resolve
 
 # Optionally declare the Python requirements required to build your docs
 python:

@@ -76,28 +76,29 @@ def _layer_norm(input, normalized_shape, weight=None, bias=None, eps=1e-5) -> Te
 
 
 def _batch_norm(
-    input,
-    running_mean,
-    running_var,
-    weight=None,
-    bias=None,
-    training=False,
-    momentum=0.1,
-    eps=1e-5,
+    input: Tensor,
+    running_mean: Tensor | None,
+    running_var: Tensor | None,
+    weight: Tensor | None = None,
+    bias: Tensor | None = None,
+    training: bool = False,
+    momentum: float = 0.1,
+    eps: float = 1e-5,
 ) -> Tensor:
     """``batch_norm`` from its definition.
 
-    The fused op's third derivative is wrong in training mode
+    The fused op's third derivative in training mode is wrong or raises
     (pytorch/pytorch#186256), and it has none w.r.t. its running statistics.
     """
     x = input.transpose(0, 1)  # channels first
     shape = (-1, *(1,) * (x.ndim - 1))
     weight, bias = (p if p is None else p.view(shape) for p in (weight, bias))
-    if not training and running_mean is not None:
+    if not training:
         out = (x - running_mean.view(shape)) * (running_var.view(shape) + eps).rsqrt()
         out = out if weight is None else out * weight
         return (out if bias is None else out + bias).transpose(0, 1)
-    if running_mean is not None:  # the op's update, with its derivatives
+    # The op's update, with its derivatives. PyTorch takes both statistics or none.
+    if running_mean is not None and running_var is not None:
         running_mean.copy_(running_mean.lerp(x.flatten(1).mean(1), momentum))
         running_var.copy_(running_var.lerp(x.flatten(1).var(1), momentum))
     # Layer norm over all but the channel dim.
@@ -183,8 +184,8 @@ class DifferentiableSubstitutes(TorchFunctionMode):
         # ``native_layer_norm``'s third derivative is wrong on every device
         # (pytorch/pytorch#175754; the pending fix raises instead).
         layer_norm: _layer_norm,
-        # So is ``batch_norm``'s in training mode (pytorch/pytorch#186256). The
-        # op has no derivative w.r.t. its running statistics.
+        # ``batch_norm``'s in training mode is wrong or raises (pytorch/pytorch#186256).
+        # The op has no derivative w.r.t. its running statistics.
         batch_norm: _batch_norm,
         # Autograd cannot differentiate ``embedding`` twice w.r.t. ``weight``.
         embedding: _embedding,

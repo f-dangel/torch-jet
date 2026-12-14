@@ -8,7 +8,7 @@ tensors under `make_fx`) and uses `isinstance` against ``JetTuple`` to
 distinguish Taylor-expanded arguments from constants.
 
 The same interpreter handles both standard and collapsed Taylor mode via the
-``collapsed`` constructor flag, which wraps placeholders as
+``collapsed`` constructor flag, which wraps non-constant placeholders as
 ``JetTuple(..., collapsed=...)``. Each op has one rule in the shared ``RULES``
 registry (:mod:`jet._rules`), which reads the mode off its jet arguments.
 """
@@ -84,8 +84,23 @@ class JetInterpreter(Interpreter):
     def placeholder(
         self, target: Target, args: tuple[Argument, ...], kwargs: dict[str, Any]
     ) -> Any:
-        """Wrap each placeholder value in a ``JetTuple``."""
+        """Wrap each placeholder value in a ``JetTuple``, unless it is constant.
+
+        A value whose coefficients are all ``None`` does not change along the
+        path. Its primal enters the graph as a plain tensor, like a tensor that
+        the function closes over, so ops on it run natively.
+
+        Args:
+            target: The name of the placeholder.
+            args: Positional arguments of the node.
+            kwargs: Keyword arguments of the node.
+
+        Returns:
+            The value as a ``JetTuple``, or its primal if it is constant.
+        """
         value = super().placeholder(target, args, kwargs)
+        if len(value) > 1 and all(c is None for c in value[1:]):
+            return value[0]
         return JetTuple(value, collapsed=self.collapsed)
 
     def call_function(
@@ -170,7 +185,7 @@ class JetInterpreter(Interpreter):
 
         Each ``JetTuple`` leaf becomes a plain ``(f_0, ..., f_K)`` tuple; its
         symbolic-zero (``None``) coefficients are materialized as dense zeros.
-        Constant tensor leaves (outputs that do not depend on the inputs) are
+        Constant tensor leaves (outputs that depend on no non-constant input) are
         expanded to zero-coefficient jets. Both follow the mode's shape
         contract: standard returns ``K`` zeros of the primal's shape; collapsed
         returns ``K - 1`` zeros of shape ``(R, *S)`` plus one zero of ``S``.

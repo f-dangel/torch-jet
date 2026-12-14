@@ -87,7 +87,7 @@ def _batch_norm(
 ) -> Tensor:
     """``batch_norm`` from its definition.
 
-    The fused op's third derivative is wrong in training mode
+    The fused op's third derivative in training mode is wrong or raises
     (pytorch/pytorch#186256), and it has none w.r.t. its running statistics.
     """
     x = input.transpose(0, 1)  # channels first

@@ -1420,13 +1420,18 @@ def test_batch_norm_running_statistics(
 def test_batch_norm_jet_running_statistics(
     affine: bool, K: int, collapsed: bool, device: str
 ):
-    """Eval-mode batch norm on running statistics that are jets matches the oracle.
+    """Eval-mode batch norm with running statistics that are jets matches the oracle.
 
-    They are jets after a training step. This is no primitive case because
-    PyTorch does not differentiate the op w.r.t. them, so its VJP does not trace.
+    The statistics are jets when a training step computed them. This case is not
+    in ``PRIMITIVE_CASES`` because ``test_backward`` traces the VJP of every case
+    there, and PyTorch has no VJP of the op w.r.t. its running statistics.
     """
-    # input, running mean, running variance, and weight and bias if ``affine``
-    args = lambda: (rand(4, 3, 5), randn(3), rand(3) + 0.5, *rand(2 * affine, 3))  # noqa: E731
+
+    def args() -> tuple[Tensor, ...]:
+        x, mean, var = rand(4, 3, 5), randn(3), rand(3) + 0.5
+        # every argument is a jet, with ``affine`` also weight and bias
+        return (x, mean, var, rand(3), rand(3)) if affine else (x, mean, var)
+
     config = {"f": lambda _: batch_norm, "args_fn": args}
     assert_jet_matches_oracle(config, K, collapsed, device)
 

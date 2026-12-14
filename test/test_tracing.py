@@ -17,7 +17,7 @@ such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 """
 
 from pytest import mark, raises
-from torch import arange, matmul, ops, rand, sin, sub, zeros, zeros_like
+from torch import Tensor, arange, matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functional_call, functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import BatchNorm1d, Embedding, Linear
@@ -86,6 +86,24 @@ def test_outside_write_ignores_new_tensors():
     mod, _ = capture_graph(lambda x: x * c.clone()[:2].add_(1).sum(), (rand(3),))
     assert any(n.target == ops.aten.add_.Tensor for n in mod.graph.nodes)
     assert _outside_write(mod) is None
+
+
+@mark.parametrize("f", _WRITES.values(), ids=_WRITES)
+def test_jet_refuses_outside_writes(f):
+    """A jet refuses a function that writes into an argument or a closed-over tensor."""
+    with raises(NotImplementedError, match="keeps the in-place op"):
+        jet(f, (rand(3),))
+
+
+def test_jet_keeps_writes_into_new_tensors():
+    """A jet still runs a write into a tensor that the function creates itself."""
+    c = rand(3)
+
+    def f(x: Tensor) -> Tensor:
+        return x * c.clone().add_(1)
+
+    (x,) = make_jet_args((rand(3),), K=2)
+    assert_close(jet(f, (x[0],))(x), tuple(f(xk) for xk in x))
 
 
 def test_capture_graph_rejects_non_tuple_mock_args():

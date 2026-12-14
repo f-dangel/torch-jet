@@ -113,7 +113,12 @@ def test_capture_graph_rejects_non_tuple_mock_args():
 
 
 def test_capture_graph_refuses_value_of_traced_tensor():
-    """Batch norm with ``momentum=None`` needs its counter's value: a clear error."""
+    """A function that needs the value of a traced tensor raises a clear error.
+
+    The example is batch norm in training mode with ``momentum=None``. It computes
+    ``1 / float(num_batches_tracked)``, and the counter is an argument of ``f``, so
+    the trace does not have its value.
+    """
     module = BatchNorm1d(3, momentum=None)
 
     def f(state, x):

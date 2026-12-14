@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added/New
 
 - The first coefficient of an input jet may be `None` (a symbolic zero), like
-  the higher ones. An input whose coefficients are all `None` is a constant
+  the higher ones
   ([PR](https://github.com/f-dangel/torch-jet/pull/388)).
 - New example in the documentation that differentiates through training. It
   shows how re-weighting a group of training data changes the trained parameters

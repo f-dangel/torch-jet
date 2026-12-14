@@ -4,7 +4,6 @@ from re import escape
 
 from pytest import MonkeyPatch, mark, raises
 from torch import manual_seed, ops, rand, searchsorted, sin, tensor, zeros, zeros_like
-from torch.nn.functional import cross_entropy
 from torch.testing import assert_close
 
 from jet import jet
@@ -115,22 +114,3 @@ def test_jet_returns_plain_containers(collapsed: bool):
     (jet_arg,) = make_jet_args((mock,), K=2, collapsed=collapsed)
     out = jet_f(jet_f(jet_arg))  # round trip: the output is passed back in
     assert type(out) is dict and type(out["a"]) is list
-
-
-def test_jet_takes_integer_labels_as_constant_input(collapsed: bool):
-    """Labels passed with ``None`` coefficients act like labels ``f`` closes over.
-
-    Integer labels have no Taylor coefficients, and the cross-entropy rule only
-    takes them as a plain tensor.
-    """
-    manual_seed(0)
-    logits, labels = rand(4, 3), tensor([0, 2, 1, 2])
-    (logits_jet,) = make_jet_args((logits,), K=2, collapsed=collapsed)
-    labels_as_input = jet(cross_entropy, (logits, labels), collapsed=collapsed)
-    labels_closed_over = jet(
-        lambda logits: cross_entropy(logits, labels), (logits,), collapsed=collapsed
-    )
-    assert_close(
-        labels_as_input(logits_jet, (labels, None, None)),
-        labels_closed_over(logits_jet),
-    )

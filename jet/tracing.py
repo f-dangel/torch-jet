@@ -5,10 +5,12 @@ from operator import getitem
 from typing import Any, Callable
 from warnings import warn
 
-from torch import Tensor, ops
+from torch import Tensor, no_grad, ops
 from torch.func import functionalize
 from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
+from torch.nn.functional import batch_norm
+from torch.overrides import TorchFunctionMode
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
 
 from jet.utils import PyTree
@@ -70,6 +72,77 @@ _make_fx = partial(
     _allow_non_fake_inputs=True,
     decomposition_table=DECOMPOSED,
 )
+
+
+def _batch_norm(
+    input: Tensor,
+    running_mean: Tensor | None,
+    running_var: Tensor | None,
+    weight: Tensor | None = None,
+    bias: Tensor | None = None,
+    training: bool = False,
+    momentum: float = 0.1,
+    eps: float = 1e-5,
+) -> Tensor:
+    """``F.batch_norm``, written out where it writes running statistics in place.
+
+    A trace of the fused op in training mode does not show these writes. The
+    written-out form needs statistics that the trace follows, i.e. arguments of
+    the traced function or tensors made from them.
+
+    Args:
+        input: The input, of shape ``(N, C, *)``.
+        running_mean: The running mean, of shape ``(C,)``, or ``None``.
+        running_var: The running variance, of shape ``(C,)``, or ``None``.
+        weight: The scale, of shape ``(C,)``, or ``None``.
+        bias: The shift, of shape ``(C,)``, or ``None``.
+        training: Whether to normalize with the statistics of the batch.
+        momentum: The weight of the batch statistics in the running ones.
+        eps: The number added to the variance before the square root.
+
+    Returns:
+        The normalized input. In training mode, ``running_mean`` and
+        ``running_var`` are updated in place.
+    """
+    if not training or running_mean is None or running_var is None:
+        return batch_norm(
+            input, running_mean, running_var, weight, bias, training, momentum, eps
+        )
+    dims, shape = [0, *range(2, input.ndim)], (1, -1, *(1,) * (input.ndim - 2))
+    mean = input.mean(dims)
+    centered = input - mean.view(shape)
+    var = (centered**2).mean(dims)
+    count = input.numel() // input.shape[1]
+    # The op's own side effect. A jet ignores ``no_grad`` and propagates the
+    # update like every other op. ``no_grad`` only hides it from a
+    # ``torch.func.grad`` inside the traced function, as the op does.
+    with no_grad():
+        running_mean.copy_(running_mean.lerp(mean, momentum))
+        unbiased = var * (count / (count - 1))
+        running_var.copy_(running_var.lerp(unbiased, momentum))
+    out = centered * (var + eps).rsqrt().view(shape)
+    out = out if weight is None else out * weight.view(shape)
+    return out if bias is None else out + bias.view(shape)
+
+
+class _WriteOut(TorchFunctionMode):
+    """Replace ``F.batch_norm`` by :func:`_batch_norm` while a jet traces a function."""
+
+    def __torch_function__(
+        self, func: Callable, types: list, args: tuple = (), kwargs: dict | None = None
+    ) -> Any:
+        """Dispatch ``func``, swapping ``F.batch_norm`` for :func:`_batch_norm`.
+
+        Args:
+            func: The function of the ``torch`` API that was called.
+            types: The types of the arguments that override it. Unused.
+            args: The positional arguments of the call.
+            kwargs: The keyword arguments of the call.
+
+        Returns:
+            The result of the call.
+        """
+        return (_batch_norm if func is batch_norm else func)(*args, **(kwargs or {}))
 
 
 def capture_graph(

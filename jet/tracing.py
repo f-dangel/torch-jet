@@ -286,18 +286,20 @@ def _replace_ops(mod: GraphModule) -> None:
 
 
 def _outside_write(mod: GraphModule) -> Node | None:
-    """Find an op that writes into an argument or into a closed-over tensor.
+    """Find an op that writes into an argument or into a constant of a graph.
 
-    The tracer turns most writes into values of the graph and leaves the others
-    as in-place ops. One into a tensor that the graph creates itself is harmless.
-    One into a tensor from outside changes that tensor on every call.
+    The constants are the tensors that the traced function read from outside,
+    e.g. the buffers of a module. The tracer turns most writes into values of
+    the graph and leaves the others as in-place ops. One into a tensor that the
+    graph creates itself is harmless. One into an argument or a constant changes
+    that tensor on every call.
 
     Args:
         mod: The graph module to search.
 
     Returns:
         The first node with such a write, or ``None``. A write whose target
-        cannot be followed back counts as one into a tensor from outside.
+        cannot be followed back counts as one.
     """
     for node in mod.graph.nodes:
         schema = getattr(node.target, "_schema", None)

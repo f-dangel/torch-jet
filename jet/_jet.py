@@ -142,6 +142,8 @@ def jet(
         >>> jet_buffers = {name: (b, zeros_like(b)) for name, b in buffers.items()}
         >>> (f0, f1), new_buffers = jet_f(jet_buffers, (x, v))
         >>> mean0, mean1 = new_buffers["running_mean"]
+        >>> # The new mean is (1 - momentum) * old mean + momentum * x.mean(0),
+        >>> # so its first Taylor coefficient is momentum * v.mean(0).
         >>> assert mean1.allclose(model.momentum * v.mean(0))
     """
     # Attention is traced on its math path. A fused kernel cannot propagate

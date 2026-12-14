@@ -21,10 +21,11 @@ from torch import arange, matmul, ops, rand, sin, sub, zeros, zeros_like
 from torch.func import functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import Embedding, Linear
+from torch.nn.functional import batch_norm
 from torch.testing import assert_close
 
 from jet import jet
-from jet.tracing import _distinct, _outside_write, capture_graph, freeze
+from jet.tracing import _distinct, _outside_write, _WriteOut, capture_graph, freeze
 from test.utils import make_jet_args
 
 
@@ -147,3 +148,34 @@ def test_distinct_views_a_repeated_tensor():
     first, none, second = _distinct([x, None, x])
     assert first is x and none is None
     assert second is not x and second.data_ptr() == x.data_ptr()
+
+
+@mark.parametrize("affine", [True, False], ids=["affine", "no_affine"])
+@mark.parametrize("shape", [(4, 3), (4, 3, 5), (4, 3, 5, 5)], ids=str)
+@mark.parametrize(
+    "training, tracked",
+    [(True, True), (False, True), (True, False)],
+    ids=["training", "eval", "training_no_statistics"],
+)
+def test_write_out_batch_norm(
+    shape: tuple, affine: bool, training: bool, tracked: bool
+):
+    """A trace of ``F.batch_norm`` under ``_WriteOut`` matches the op, statistics included.
+
+    Only training mode with running statistics is written out.
+    """
+    sizes = (shape, *4 * [shape[1:2]])
+    x, mean, var, weight, bias = (rand(*size).double() for size in sizes)
+    affine_kwargs = {"weight": weight, "bias": bias} if affine else {}
+    kwargs = {"training": training, "momentum": 0.3, "eps": 1e-2, **affine_kwargs}
+
+    def f(x, mean, var):
+        mean, var = mean.clone(), var.clone()
+        stats = (mean, var) if tracked else (None, None)
+        return batch_norm(x, *stats, **kwargs), mean, var
+
+    with _WriteOut():
+        mod, _ = capture_graph(f, (x, mean, var))
+    assert_close(tuple(mod(x, mean, var)), f(x, mean, var))
+    fused = any("batch_norm" in str(node.target) for node in mod.graph.nodes)
+    assert fused != (training and tracked)

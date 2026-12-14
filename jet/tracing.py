@@ -9,6 +9,7 @@ from torch import Tensor, no_grad, ops
 from torch.func import functionalize
 from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
+from torch.fx.experimental.symbolic_shapes import GuardOnDataDependentSymNode
 from torch.nn.functional import batch_norm
 from torch.overrides import TorchFunctionMode
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
@@ -194,6 +195,8 @@ def capture_graph(
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
+        NotImplementedError: If ``f`` needs the value of a tensor that the trace
+            computes, e.g. in ``float(t)`` or ``if t > 0``.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -214,7 +217,15 @@ def capture_graph(
     def flat_f(*flat_tensors: Tensor) -> PyTree[Tensor]:
         return f(*tree_unflatten(list(flat_tensors), in_spec))
 
-    mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
+    try:
+        mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
+    except GuardOnDataDependentSymNode as e:
+        raise NotImplementedError(
+            "The function needs the value of a tensor that the trace computes, "
+            "e.g. in float(t), which a trace does not have. Batch norm in training "
+            "mode with momentum=None does (1 / num_batches_tracked), with a float "
+            "momentum it does not."
+        ) from e
     _replace_ops(mod)
     mod.graph.eliminate_dead_code()
     mod.recompile()

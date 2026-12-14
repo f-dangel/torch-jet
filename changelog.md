@@ -41,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- `jet`, `capture_graph` and `freeze` raise a clear error for a function that
+  needs the value of a tensor that the trace computes, e.g. in `float(t)`, or
+  in batch norm in training mode with `momentum=None` and its buffers passed in
+  ([PR](https://github.com/f-dangel/torch-jet/pull/364)).
 - `jet` raises for a function that writes in place into one of its arguments or
   into a tensor it closes over, e.g. the weight of `Embedding(max_norm=...)`.
   Such a write used to run on every call of the jet, or to raise only there

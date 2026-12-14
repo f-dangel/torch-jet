@@ -401,8 +401,8 @@ def _bn_variant(
 ) -> dict[str, Any]:
     """Batch norm at ``shape`` (see :func:`_norm_cases`).
 
-    The running statistics are closed-over plain tensors, like module buffers.
-    Training mode has none.
+    In eval mode, the running statistics are constants and no arguments of the
+    jet, like the buffers of a module. In training mode, they are ``None``.
     """
     C = shape[1]
     stats = lambda kw: (randn(C, **kw), rand(C, **kw) + 0.5)  # noqa: E731

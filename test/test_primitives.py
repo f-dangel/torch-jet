@@ -1440,8 +1440,9 @@ def test_batch_norm_training_raises(collapsed: bool, device: str):
     x, running_mean, running_var = rand(4, 3, 5, 5, **kw), rand(3, **kw), rand(3, **kw)
 
     def f(x):
-        stats = (running_mean, running_var)
-        return ops.aten.batch_norm(x, None, None, *stats, True, 0.1, 1e-5, True)
+        return ops.aten.batch_norm(
+            x, None, None, running_mean, running_var, True, 0.1, 1e-5, True
+        )
 
     jet_args = make_jet_args((x,), 2, collapsed=collapsed)
     with raises(NotImplementedError, match="does not update running statistics"):

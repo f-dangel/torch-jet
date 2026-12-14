@@ -105,8 +105,9 @@ def _batch_norm(
         ``running_var`` are updated in place.
     """
     if not training or running_mean is None or running_var is None:
-        stats = (running_mean, running_var)
-        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
+        return batch_norm(
+            input, running_mean, running_var, weight, bias, training, momentum, eps
+        )
     dims, shape = [0, *range(2, input.ndim)], (1, -1, *(1,) * (input.ndim - 2))
     mean = input.mean(dims)
     centered = input - mean.view(shape)

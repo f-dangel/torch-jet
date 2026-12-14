@@ -29,7 +29,6 @@ RULES: dict[Callable, Rule] = {
     ops.aten.tanh.default: _defelementwise(primitives._tanh_derivatives),
     ops.aten.sigmoid.default: _defelementwise(primitives._sigmoid_derivatives),
     ops.aten.erf.default: _defelementwise(primitives._erf_derivatives),
-    ops.aten.relu.default: _defelementwise(primitives._relu_derivatives),
     ops.aten.exp.default: _defelementwise(primitives._exp_derivatives),
     ops.aten.log.default: _defelementwise(primitives._log_derivatives),
     ops.aten.rsqrt.default: _defelementwise(primitives._rsqrt_derivatives),
@@ -39,10 +38,11 @@ RULES: dict[Callable, Rule] = {
     # Power (also elementwise, but the exponent is a call-time arg, so it carries
     # its own rule rather than registering through ``_defelementwise``).
     ops.aten.pow.Tensor_Scalar: primitives.jet_pow,
-    # Hardtanh likewise takes its clamp bounds at call time (``relu6`` lowers
-    # to ``hardtanh(x, 0, 6)``).
+    # Piecewise-linear activations: ``relu6`` lowers to ``hardtanh(x, 0, 6)``,
+    # ``relu(x)`` is ``threshold(x, 0, 0)``.
     ops.aten.hardtanh.default: primitives.jet_hardtanh,
     ops.aten.threshold.default: primitives.jet_threshold,
+    ops.aten.relu.default: partial(primitives.jet_threshold, threshold=0.0, value=0.0),
     # Hardsigmoid's bounds are fixed, so it is an ordinary elementwise table.
     ops.aten.hardsigmoid.default: _defelementwise(primitives._hardsigmoid_derivatives),
     # Arithmetic and other primitives
@@ -106,16 +106,6 @@ RULES: dict[Callable, Rule] = {
     ),
     ops.aten.hardsigmoid_backward.default: compositions.elementwise_backward(
         primitives._hardsigmoid_derivatives
-    ),
-    ops.aten.hardtanh_backward.default: compositions.elementwise_backward(
-        primitives._hardtanh_derivatives
-    ),
-    # The backward never sees ``value`` and the shifted table drops order 0, so
-    # any ``value`` works; pass 0.
-    ops.aten.threshold_backward.default: compositions.elementwise_backward(
-        lambda x0, threshold, K: primitives._threshold_derivatives(
-            x0, threshold, 0.0, K
-        )
     ),
     ops.aten.gelu_backward.default: compositions.elementwise_backward(
         primitives._gelu_derivatives
@@ -181,6 +171,8 @@ for _prim in (
     ops.aten.avg_pool2d_backward.default,
     ops.aten._adaptive_avg_pool2d_backward.default,
     ops.aten.max_pool2d_with_indices_backward.default,
+    ops.aten.hardtanh_backward.default,
+    ops.aten.threshold_backward.default,
 ):
     RULES[_prim] = _deflinear_first(_prim)
 

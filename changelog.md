@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- Batch norm:
+  - In training mode without running statistics (`track_running_stats=False`)
+    ([PR](https://github.com/f-dangel/torch-jet/pull/169),
+    [PR](https://github.com/f-dangel/torch-jet/pull/374)).
+  - In training mode with running statistics, if the model's buffers are passed
+    in and returned (`torch.func.functional_call`). The new statistics are part
+    of the jet. The docstring of `jet` has an example
+    ([PR](https://github.com/f-dangel/torch-jet/pull/363),
+    [PR](https://github.com/f-dangel/torch-jet/pull/382)).
+  - In eval mode with running statistics that are jets, e.g. the ones that a
+    training step returns
+    ([PR](https://github.com/f-dangel/torch-jet/pull/370)).
 - The `add` and `sub` rules take `alpha` (`x.add(y, alpha=a)` computes
   `x + a * y`)
   ([PR](https://github.com/f-dangel/torch-jet/pull/342)).
@@ -35,22 +47,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add rules for `aten.mv.default` (matrix-vector product) and
   `aten.dot.default` (dot product of two vectors)
   ([PR](https://github.com/f-dangel/torch-jet/pull/358)).
-- Rule for batch norm in training mode without running statistics
-  (`track_running_stats=False`)
-  ([PR](https://github.com/f-dangel/torch-jet/pull/169)).
-- Rule for batch norm in training mode without running statistics on the
-  cuDNN path that CUDA inputs with weight and bias take
-  ([PR](https://github.com/f-dangel/torch-jet/pull/374)).
-- Batch norm in training mode with running statistics, if the model's buffers
-  are passed in and returned (`torch.func.functional_call`): the new statistics
-  are part of the jet
-  ([PR](https://github.com/f-dangel/torch-jet/pull/363),
-  [PR](https://github.com/f-dangel/torch-jet/pull/364)).
-- The batch norm rule in eval mode takes running statistics that are jets
-  ([PR](https://github.com/f-dangel/torch-jet/pull/370)).
 
 ### Fixed/Removed
 
+- `jet`, `capture_graph` and `freeze` raise a clear error for a function that
+  needs the value of a tensor that the trace computes, e.g. in `float(t)`, or
+  in batch norm in training mode with `momentum=None` and its buffers passed in
+  ([PR](https://github.com/f-dangel/torch-jet/pull/364)).
+- `jet` raises for a function that writes in place into one of its arguments or
+  into a tensor it closes over, e.g. the weight of `Embedding(max_norm=...)`.
+  Such a write used to run on every call of the jet, or to raise only there
+  ([PR](https://github.com/f-dangel/torch-jet/pull/365)).
+- `add` and `sub` with `alpha` and an integer constant as second operand match
+  PyTorch: the product of `alpha` and the constant no longer wraps around in the
+  constant's dtype
+  ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
+- Require PyTorch 2.15 or newer. With older versions, `torch.compile` drops the
+  `alpha` of an `add` next to a matrix product
+  ([pytorch/pytorch#199698](https://github.com/pytorch/pytorch/issues/199698)),
+  so a compiled jet could be wrong without an error
+  ([PR](https://github.com/f-dangel/torch-jet/pull/375)).
 - A jet of a jet of a product works again: the fused `addcmul` that the
   Leibniz rule emits since [PR 318](https://github.com/f-dangel/torch-jet/pull/318)
   has a rule of its own, a composition of `mul` and `add`
@@ -65,20 +81,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([PR](https://github.com/f-dangel/torch-jet/pull/341)).
 - `freeze` works on the jet of an Adam step whose step count is an input
   ([PR](https://github.com/f-dangel/torch-jet/pull/353)).
-- A function that writes in place into one of its arguments or into a tensor
-  it closes over (the weight of `Embedding(max_norm=...)`, a batch norm's step
-  counter) raises when it is traced. Such a write used to run on every call
-  of the jet, or to raise only there
-  ([PR](https://github.com/f-dangel/torch-jet/pull/365)).
+- `common_subexpression_elimination` no longer merges independent random draws
+  (two `randn` calls, two dropouts) into one
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- `common_subexpression_elimination` no longer merges operations whose
+  constants differ only in type or in the sign of zero (`x + 1` and `x + 1.0`,
+  `x * 0.0` and `x * -0.0`)
+  ([PR](https://github.com/f-dangel/torch-jet/pull/361)).
+- The backward of `relu`, `threshold`, `hardtanh` and `relu6` with a constant
+  `grad_output` and a Taylor-expanded input no longer raises in a following
+  `zeros_like` or `cat`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/372)).
 
 ### Internal
 
 - A test takes a jet through one SGD step on a model with batch norm and its
   validation loss in eval mode, with the buffers passed in and out
   ([PR](https://github.com/f-dangel/torch-jet/pull/371)).
+- Jets of products such as `matmul` and convolution take fewer operations per
+  call from second order on
+  ([PR](https://github.com/f-dangel/torch-jet/pull/369)).
+- Docs: the parameter vector in the PINN example renders in bold
+  ([PR](https://github.com/f-dangel/torch-jet/pull/376)).
+- The peak-memory test expects `matmul` to fail on CUDA, where PyTorch takes
+  workspace memory for a matrix product since 2.15
+  ([PR](https://github.com/f-dangel/torch-jet/pull/378)).
+- Jets of `add` and `sub` with `alpha` take fewer operations per call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/368)).
+- A jet through exact `gelu` runs fewer operations per call, and its primal is
+  exactly `gelu(x)`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/367)).
+- Jets of `relu`, `threshold`, `hardtanh` and `relu6` take fewer operations per
+  call
+  ([PR](https://github.com/f-dangel/torch-jet/pull/373)).
+- An eager jet in standard mode has less overhead per linear op
+  ([PR](https://github.com/f-dangel/torch-jet/pull/366)).
 - The test oracle substitutes `batch_norm` without running statistics by its
   definition, since the fused op has no valid third derivative in training mode
   ([PR](https://github.com/f-dangel/torch-jet/pull/360)).
+- Docs: types and PyTorch objects on the API page link to the PyTorch and
+  Python documentation
+  ([PR](https://github.com/f-dangel/torch-jet/pull/362)).
+- Docs: fix rendering glitches on the API page and in the examples
+  ([PR](https://github.com/f-dangel/torch-jet/pull/359)).
 - A test takes a jet through one SGD or Adam step at a time, with the optimizer
   state passed in and out
   ([PR](https://github.com/f-dangel/torch-jet/pull/352)).

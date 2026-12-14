@@ -251,13 +251,13 @@ class _CustomDrawer(FxGraphDrawer):
 
 def visualize_graph(
     mod: GraphModule, savefile: str, name: str = "", use_custom: bool = False
-):
+) -> None:
     """Visualize the compute graph of a module.
 
     Requires the optional ``viz`` dependency (``pydot``); install it with
     ``pip install jet-for-pytorch[viz]`` (plus the ``graphviz`` system package).
 
-    Supported formats: ``.png``, ``.pdf``, ``.svg`` (inferred from *savefile*).
+    Supported formats: ``.png``, ``.pdf``, ``.svg`` (inferred from ``savefile``).
 
     Args:
         mod: The module whose compute graph to visualize.
@@ -267,7 +267,7 @@ def visualize_graph(
             for other operations. Defaults to ``False``.
 
     Raises:
-        ValueError: If *savefile* has an unsupported extension.
+        ValueError: If ``savefile`` has an unsupported extension.
 
     Examples:
         >>> from os.path import exists, join

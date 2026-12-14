@@ -1,0 +1,21 @@
+/* A display formula written inside a paragraph or list item is typeset by
+   MathJax outside an arithmatex block (which scrolls on its own). Let it scroll
+   inside its box when it is wider than the page. Scrolling clips the formula at
+   its box, which would cut off its outermost pixels, hence the padding; the
+   negative margin keeps the size. */
+.md-typeset :not(.arithmatex) > mjx-container[display="true"] > mjx-math {
+  margin: -1px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px;
+}
+
+/* Links in signatures look like the links in the parameter and return sections. */
+.md-typeset .doc-signature .autorefs {
+  color: var(--md-typeset-a-color);
+  border-bottom: none;
+}
+.md-typeset .doc-signature .autorefs:is(:hover, :focus) {
+  color: var(--md-accent-fg-color);
+}

@@ -198,6 +198,17 @@ def test_write_out_refuses_untraced_statistics():
         capture_graph(BatchNorm1d(3), (rand(4, 3),))
 
 
+def test_write_out_keeps_other_errors():
+    """Another error of the update, here of a wrong shape, keeps its message."""
+
+    def f(x, mean, var):
+        return batch_norm(x, mean, var, training=True)
+
+    with _WriteOut(), raises(RuntimeError, match="shape") as info:
+        capture_graph(f, (rand(4, 3), zeros(1), zeros(1)))
+    assert not isinstance(info.value, NotImplementedError)
+
+
 def test_capture_graph_refuses_value_of_traced_tensor():
     """Batch norm with ``momentum=None`` needs its counter's value: a clear error."""
     module = BatchNorm1d(3, momentum=None)

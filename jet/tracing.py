@@ -208,8 +208,8 @@ def capture_graph(
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
-        NotImplementedError: If ``f`` needs the value of a tensor that depends
-            on its arguments, e.g. in ``float(t)``.
+        NotImplementedError: If ``f`` needs the value of a tensor that the trace
+            computes, e.g. in ``float(t)`` or ``if t > 0``.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -234,9 +234,10 @@ def capture_graph(
         mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
     except GuardOnDataDependentSymNode as e:
         raise NotImplementedError(
-            "The function needs the value of a tensor that depends on its "
-            "arguments, e.g. in float(t), which a trace does not have. Batch norm "
-            "in training mode with momentum=None does (1 / num_batches_tracked)."
+            "The function needs the value of a tensor that the trace computes, "
+            "e.g. in float(t), which a trace does not have. Batch norm in training "
+            "mode with momentum=None does (1 / num_batches_tracked), with a float "
+            "momentum it does not."
         ) from e
     _replace_ops(mod)
     mod.graph.eliminate_dead_code()

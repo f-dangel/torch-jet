@@ -103,6 +103,10 @@ def _batch_norm(
     Returns:
         The normalized input. In training mode, ``running_mean`` and
         ``running_var`` are updated in place.
+
+    Raises:
+        NotImplementedError: If a trace does not follow a running statistic,
+            e.g. a buffer of a module that the traced function closes over.
     """
     if not training or running_mean is None or running_var is None:
         return batch_norm(
@@ -116,10 +120,19 @@ def _batch_norm(
     # The op's own side effect. A jet ignores ``no_grad`` and propagates the
     # update like every other op. ``no_grad`` only hides it from a
     # ``torch.func.grad`` inside the traced function, as the op does.
-    with no_grad():
-        running_mean.copy_(running_mean.lerp(mean, momentum))
-        unbiased = var * (count / (count - 1))
-        running_var.copy_(running_var.lerp(unbiased, momentum))
+    try:
+        with no_grad():
+            running_mean.copy_(running_mean.lerp(mean, momentum))
+            unbiased = var * (count / (count - 1))
+            running_var.copy_(running_var.lerp(unbiased, momentum))
+    except RuntimeError as e:
+        if "non-functional tensor" not in str(e):
+            raise
+        raise NotImplementedError(
+            "Batch norm in training mode writes its running statistics, which a "
+            "trace must follow. Pass the model's buffers as an argument, clone "
+            "them, call the model with torch.func.functional_call, and return them."
+        ) from e
     out = centered * (var + eps).rsqrt().view(shape)
     out = out if weight is None else out * weight.view(shape)
     return out if bias is None else out + bias.view(shape)

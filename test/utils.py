@@ -87,8 +87,9 @@ def _batch_norm(
 ) -> Tensor:
     """``batch_norm`` on batch statistics, from its definition (pytorch/pytorch#186256)."""
     if not training:
-        stats = (running_mean, running_var)
-        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
+        return batch_norm(
+            input, running_mean, running_var, weight, bias, training, momentum, eps
+        )
     # Layer norm over all but the channel dim, which is swapped to the front.
     x = input.transpose(0, 1)
     # The op's update, with its derivatives. PyTorch takes both statistics or none.

@@ -20,6 +20,7 @@ from shutil import which
 
 from matplotlib import pyplot as plt
 from matplotlib.animation import FuncAnimation
+from matplotlib.colors import ListedColormap
 from torch import (
     Tensor,
     arange,
@@ -217,7 +218,9 @@ losses = vmap(vmap(lambda theta: loss(theta, eps0)))(grid)
 eps_path = linspace(0, EPS_REMOVE, 401, dtype=DTYPE)
 theta_path = stack([theta_star(eps) for eps in eps_path])
 
-EPS_COLORS = {"cmap": "viridis_r", "vmin": EPS_REMOVE, "vmax": 0}  # color code of ε
+# color code of ε: plasma without its yellow end, which is hard to see on white
+CMAP = ListedColormap(plt.get_cmap("plasma_r")(linspace(0.3, 1, 256)))
+EPS_COLORS = {"cmap": CMAP, "vmin": EPS_REMOVE, "vmax": 0}
 xs = tensor([-1.1, 1.1], dtype=DTYPE)
 
 with plt.rc_context(bundles.neurips2024(usetex=USETEX)):

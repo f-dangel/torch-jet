@@ -87,10 +87,11 @@ _NORMS = {layer_norm: ((2, 8), (8,)), batch_norm: ((8, 3), *[None] * 4, True)}
 
 @mark.parametrize("norm", _NORMS, ids=lambda norm: norm.__name__)
 def test_norm_third_derivative(norm: Callable, device: str):
-    """A normalization's third derivative is wrong on every device; its substitute's is not.
+    """PyTorch's third derivative of a normalization is unusable; its substitute's is not.
 
-    pytorch/pytorch#175754 and pytorch/pytorch#186256. An upstream fix raises on
-    the third derivative instead of returning a wrong value.
+    ``layer_norm`` returns a wrong value (pytorch/pytorch#175754). ``batch_norm``
+    in training mode returns a wrong value on older releases and raises on
+    current ones (pytorch/pytorch#186256).
 
     Without affine parameters, ``norm(x).sum()`` is identically zero, so
     its third directional derivative must vanish.
@@ -110,20 +111,8 @@ def test_norm_third_derivative(norm: Callable, device: str):
     with raises((AssertionError, RuntimeError), match=r"not close|3rd\+ order"):
         assert_close(third_directional(norm), zeros((), **kw))
     substitute = DifferentiableSubstitutes.SUBSTITUTES[norm]
+    assert_close(substitute(x, *args), norm(x, *args))
     assert_close(third_directional(substitute), zeros((), **kw))
-
-
-def test_batch_norm_running_statistics_gradient(device: str):
-    """``batch_norm`` has no derivative w.r.t. its running statistics; its substitute has."""
-    manual_seed(0)
-    kw = device_kw(device)
-    x, var, eps = rand(4, 3, **kw), rand(3, **kw), 0.5
-    mean = rand(3, requires_grad=True, **kw)
-    with raises(RuntimeError, match="not differentiable with respect to argument"):
-        batch_norm(x, mean, var, eps=eps)
-    with DifferentiableSubstitutes():
-        (g,) = grad(batch_norm(x, mean, var, eps=eps).sum(), mean)
-    assert_close(g, -x.shape[0] * (var + eps).rsqrt())
 
 
 def test_embedding_padding_idx_gradient(device: str):

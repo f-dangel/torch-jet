@@ -42,7 +42,7 @@ assert f3.allclose(24 * x)  # third derivative matches by hand
 <!-- END quickstart -->
 
 For the full list of supported operators, see the
-[supported operations](https://torch-jet.readthedocs.io/en/latest/generated/gallery/01_taylor_mode/)
+[supported operations](https://torch-jet.readthedocs.io/en/latest/generated/gallery/01_taylor_mode/#supported-operations)
 section of the introductory tutorial.
 
 ### Examples

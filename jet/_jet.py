@@ -10,7 +10,7 @@ from torch.nn.attention import SDPBackend, sdpa_kernel
 from torch.utils._pytree import tree_flatten, tree_map, tree_unflatten
 
 from jet.jet_interpreter import JetInterpreter
-from jet.tracing import capture_graph
+from jet.tracing import _outside_write, capture_graph
 from jet.utils import Jet, PyTree, _is_jet_leaf
 from jet.validation import validate_input_jet
 
@@ -46,6 +46,13 @@ def jet(
     would contribute instead of computing it on zeros. The output never
     contains ``None``.
 
+    ``f`` may read tensors that it closes over, e.g. the parameters of a module,
+    but it must not write in place into them or into its arguments, because a
+    jet would not differentiate such a write. To update a tensor, pass it as an
+    argument, clone it, write into the clone, and return it. ``jet`` raises for
+    the writes it finds when it traces ``f``. This check is best effort, e.g. it
+    cannot see a write that an operation does not declare.
+
     Args:
         f: Function to overload. May accept and return pytrees of tensors.
         mock_args: Mock input tensors (or pytrees of tensors) for tracing
@@ -62,6 +69,10 @@ def jet(
         with its ``K`` Taylor coefficients. Returns a pytree mirroring ``f``'s
         output structure with each tensor leaf replaced by
         ``(f_0, f_1, ..., f_K)``.
+
+    Raises:
+        NotImplementedError: If ``f`` writes in place into one of its arguments
+            or into a tensor that it closes over.
 
     Examples:
         **Single-input**
@@ -88,6 +99,28 @@ def jet(
         >>> f0, f1, f2 = jet_f((x0, x1, None))  # symbolic zero
         >>> g0, g1, g2 = jet_f((x0, x1, zeros(1)))  # materialized zero
         >>> assert f0.allclose(g0) and f1.allclose(g1) and f2.allclose(g2)
+
+        **In-place write** (refused if it goes into a tensor from outside ``f``)
+
+        >>> counter = zeros(1)
+        >>> def f(x):
+        ...     counter.add_(1)  # writes into a tensor that f closes over
+        ...     return x * counter
+        >>> try:
+        ...     jet(f, (zeros(1),))
+        ... except NotImplementedError:
+        ...     print("refused")
+        refused
+
+        Pass the tensor as an argument, clone it, write into the clone, and
+        return it. Its new value is then part of the jet.
+
+        >>> def g(counter, x):
+        ...     counter = counter.clone().add_(1)
+        ...     return x * counter, counter
+        >>> jet_g = jet(g, (zeros(1), zeros(1)))
+        >>> (g0, g1), (c0, c1) = jet_g((zeros(1), zeros(1)), (x0, x1))
+        >>> assert c0.allclose(Tensor([1.0])) and g0.allclose(x0)
     """
     # Attention is traced on its math path. A fused kernel cannot propagate
     # Taylor coefficients, which need the softmax structure explicit, and its
@@ -95,6 +128,13 @@ def jet(
     # MPS the math backend is itself one kernel, which has a rule.
     with sdpa_kernel(SDPBackend.MATH):
         mod, _ = capture_graph(f, mock_args)
+    if (write := _outside_write(mod)) is not None:
+        raise NotImplementedError(
+            f"The trace keeps the in-place op {write.target}. It writes into an "
+            "argument or into a tensor that the function closes over, which a jet "
+            "would not differentiate. Clone the tensor inside the function, write "
+            "into the clone, and return it if needed."
+        )
     interp = JetInterpreter(mod, collapsed=collapsed)
 
     def transformed(*args: PyTree[Jet]) -> PyTree[Jet]:

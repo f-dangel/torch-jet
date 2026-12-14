@@ -150,24 +150,17 @@ def test_distinct_views_a_repeated_tensor():
     assert second is not x and second.data_ptr() == x.data_ptr()
 
 
-@mark.parametrize("affine", [True, False], ids=["affine", "no_affine"])
+@mark.parametrize("affine", ["", "weight", "bias", "weight bias"], ids=repr)
 @mark.parametrize("shape", [(4, 3), (4, 3, 5), (4, 3, 5, 5)], ids=str)
-@mark.parametrize(
-    "training, tracked",
-    [(True, True), (False, True), (True, False)],
-    ids=["training", "eval", "training_no_statistics"],
-)
-def test_write_out_batch_norm(
-    shape: tuple, affine: bool, training: bool, tracked: bool
-):
-    """A trace of ``F.batch_norm`` under ``_WriteOut`` matches the op, statistics included.
+@mark.parametrize("training, tracked", [(True, True), (False, True), (True, False)])
+def test_write_out_batch_norm(shape: tuple, affine: str, training: bool, tracked: bool):
+    """A trace of ``F.batch_norm`` under ``_WriteOut`` matches the op, statistics too.
 
     Only training mode with running statistics is written out.
     """
-    sizes = (shape, *4 * [shape[1:2]])
-    x, mean, var, weight, bias = (rand(*size).double() for size in sizes)
-    affine_kwargs = {"weight": weight, "bias": bias} if affine else {}
-    kwargs = {"training": training, "momentum": 0.3, "eps": 1e-2, **affine_kwargs}
+    x, mean, var = (rand(*size).double() for size in (shape, shape[1:2], shape[1:2]))
+    kwargs = {name: rand(shape[1]).double() for name in affine.split()}
+    kwargs |= {"training": training, "momentum": 0.3, "eps": 1e-2}
 
     def f(x, mean, var):
         mean, var = mean.clone(), var.clone()

@@ -86,7 +86,23 @@ def _batch_norm(
 ) -> Tensor:
     """``F.batch_norm``, written out where it writes running statistics in place.
 
-    A trace of the fused op in training mode does not show these writes.
+    A trace of the fused op in training mode does not show these writes. The
+    written-out form needs statistics that the trace follows, i.e. arguments of
+    the traced function or tensors made from them.
+
+    Args:
+        input: The input, of shape ``(N, C, *)``.
+        running_mean: The running mean, of shape ``(C,)``, or ``None``.
+        running_var: The running variance, of shape ``(C,)``, or ``None``.
+        weight: The scale, of shape ``(C,)``, or ``None``.
+        bias: The shift, of shape ``(C,)``, or ``None``.
+        training: Whether to normalize with the statistics of the batch.
+        momentum: The weight of the batch statistics in the running ones.
+        eps: The number added to the variance before the square root.
+
+    Returns:
+        The normalized input. In training mode, ``running_mean`` and
+        ``running_var`` are updated in place.
     """
     if not training or running_mean is None or running_var is None:
         stats = (running_mean, running_var)
@@ -96,8 +112,9 @@ def _batch_norm(
     centered = input - mean.view(shape)
     var = (centered**2).mean(dims)
     count = input.numel() // input.shape[1]
-    # The op's own side effect. Like the op's, reverse mode inside the traced
-    # function does not differentiate it.
+    # The op's own side effect. A jet propagates it like every other op.
+    # ``no_grad`` only hides it from a ``torch.func.grad`` inside the traced
+    # function, which does not differentiate the op's update either.
     with no_grad():
         running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
         unbiased = var * (count / (count - 1))
@@ -113,7 +130,17 @@ class _WriteOut(TorchFunctionMode):
     def __torch_function__(
         self, func: Callable, types: list, args: tuple = (), kwargs: dict | None = None
     ) -> Any:
-        """Dispatch ``func``, swapping ``F.batch_norm`` for :func:`_batch_norm`."""
+        """Dispatch ``func``, swapping ``F.batch_norm`` for :func:`_batch_norm`.
+
+        Args:
+            func: The function of the ``torch`` API that was called.
+            types: The types of the arguments that override it. Unused.
+            args: The positional arguments of the call.
+            kwargs: The keyword arguments of the call.
+
+        Returns:
+            The result of the call.
+        """
         return (_batch_norm if func is batch_norm else func)(*args, **(kwargs or {}))
 
 

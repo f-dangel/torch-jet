@@ -277,7 +277,9 @@ def test_step_with_batch_norm(K: int, collapsed: bool, device: str):
         """Sample parameters, buffers, a training batch and a validation batch."""
         params = {name: rand(p.shape) for name, p in model.named_parameters()}
         buffers = {name: rand(b.shape) for name, b in model.named_buffers()}
-        return params, buffers, (rand(4, 3), rand(4, 1)), (rand(5, 3), rand(5, 1))
+        X_train, y_train = rand(4, 3), rand(4, 1)
+        X_val, y_val = rand(5, 3), rand(5, 1)
+        return params, buffers, (X_train, y_train), (X_val, y_val)
 
     config = {"f": lambda _: step, "args_fn": args}
     assert_jet_matches_oracle(config, K, collapsed, device)

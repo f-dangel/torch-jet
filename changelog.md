@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added/New
 
+- New example in the documentation that differentiates through training. It
+  shows how re-weighting a group of training data changes the trained parameters
+  and the test loss
+  ([PR](https://github.com/f-dangel/torch-jet/pull/386)).
 - Batch norm:
   - In training mode without running statistics (`track_running_stats=False`)
     ([PR](https://github.com/f-dangel/torch-jet/pull/169),

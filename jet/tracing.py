@@ -132,7 +132,9 @@ def _batch_norm(
         raise NotImplementedError(
             "Batch norm in training mode writes its running statistics, which a "
             "trace must follow. Pass the model's buffers as an argument, clone "
-            "them, call the model with torch.func.functional_call, and return them."
+            "them, call the model with torch.func.functional_call, and return them. "
+            "The docstring of jet has an example: "
+            "https://torch-jet.readthedocs.io/en/latest/api/#jet.jet"
         ) from e
     out = centered * (var + eps).rsqrt().view(shape)
     out = out if weight is None else out * weight.view(shape)

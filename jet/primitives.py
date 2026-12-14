@@ -56,11 +56,11 @@ class JetTuple(tuple):
     collapsed mode (where coefficients ``c_1..c_{K-1}`` carry a leading
     direction dim ``R`` and ``c_K`` is already summed over it).
 
-    A coefficient of order ``2`` or higher may be ``None``: a *symbolic zero*,
-    a coefficient known to vanish by construction (a declared zero input slot,
-    the output of a constant op). It is never inferred from tensor values. The
-    primal and ``c_1`` are always tensors, so ``K``, ``R`` and the device can be
-    read off any jet. Every rule receives a ``None`` as is and skips the terms
+    A coefficient may be ``None``: a *symbolic zero*, a coefficient known to
+    vanish by construction (a declared zero input slot, the output of a
+    constant op). It is never inferred from tensor values. Only the primal is
+    always a tensor, so ``R`` can be read off a coefficient only where it is a
+    tensor. Every rule receives a ``None`` as is and skips the terms
     it would contribute; the interpreter materializes ``None`` as dense zeros
     only at the output boundary, so no user ever sees one.
     """
@@ -1352,16 +1352,16 @@ def jet_cat(tensors: list[Tensor | JetTuple], dim: int = 0) -> JetTuple:
         t for t in tensors if isinstance(t, JetTuple) or t.ndim != 1 or t.numel() != 0
     ]
     K = _jet_order(*tensors)
-    first = next(t for t in tensors if isinstance(t, JetTuple))
-    collapsed = first.collapsed
-    R = first[1].shape[0] if collapsed else 0
+    collapsed = next(t for t in tensors if isinstance(t, JetTuple)).collapsed
 
     out = []
     for k in range(K + 1):
-        if all(t[k] is None for t in tensors if isinstance(t, JetTuple)):
+        dense = [t[k] for t in tensors if isinstance(t, JetTuple) and t[k] is not None]
+        if not dense:
             out.append(None)
             continue
         batched = _is_batched(k, K, collapsed)
+        R = dense[0].shape[0] if batched else 0
         d = dim + 1 if (batched and dim >= 0) else dim
         out.append(cat([_coeff(t, k, batched, R) for t in tensors], d))
     return JetTuple(tuple(out), collapsed=collapsed)
@@ -1792,18 +1792,21 @@ def _pair_linear(
 
     def rule(a: Tensor | JetTuple, b: Tensor | JetTuple) -> JetTuple:
         K = _jet_order(a, b)
-        jet = a if isinstance(a, JetTuple) else b
-        R = jet[1].shape[0] if jet.collapsed else 0
+        collapsed = (a if isinstance(a, JetTuple) else b).collapsed
 
-        out = [primal(_coeff(a, 0, False, R), _coeff(b, 0, False, R))]
+        out = [primal(_primal(a), _primal(b))]
         for k in range(1, K + 1):
-            if all(x[k] is None for x in (a, b) if isinstance(x, JetTuple)):
+            dense = [
+                x[k] for x in (a, b) if isinstance(x, JetTuple) and x[k] is not None
+            ]
+            if not dense:
                 out.append(None)
                 continue
-            batched = _is_batched(k, K, jet.collapsed)
+            batched = _is_batched(k, K, collapsed)
+            R = dense[0].shape[0] if batched else 0
             op = batched_prim if batched else prim
             out.append(op(_coeff(a, k, batched, R), _coeff(b, k, batched, R)))
-        return JetTuple(out, collapsed=jet.collapsed)
+        return JetTuple(out, collapsed=collapsed)
 
     return rule
 
@@ -1837,18 +1840,13 @@ def _defzero(prim: Callable) -> Callable:
     constant-output op has all coefficients zero, so only the primal carries
     information. ``prim`` is applied to the primal to produce the output value
     (which carries any ``dtype`` / ``device`` / ``layout`` kwargs the user
-    passed). ``c_1`` is a zero with the output's shape (not the input's:
-    ``new_zeros`` picks its own size) behind its input slot's leading direction
-    dims (``(R, *out)`` when collapsed and ``K > 1``); the higher coefficients
-    are symbolic zeros (``None``). The output mode follows ``self.collapsed``.
+    passed). Every coefficient is a symbolic zero (``None``). The output mode
+    follows ``self.collapsed``.
     """
 
     def rule(self: JetTuple, *args, **kwargs) -> JetTuple:
         primal_out = prim(self[0], *args, **kwargs)
-        coeffs: list[Tensor | None] = [None] * (len(self) - 1)
-        if coeffs:
-            lead = self[1].shape[: self[1].ndim - self[0].ndim]
-            coeffs[0] = _zero_coeff(primal_out, (*lead, *primal_out.shape))
+        coeffs = [None] * (len(self) - 1)
         return JetTuple([primal_out, *coeffs], collapsed=self.collapsed)
 
     return rule

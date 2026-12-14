@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- A jet no longer raises an `AttributeError` if a function passes `x**0` on to
+  an op with a constant output such as `zeros_like`, or in collapsed mode to
+  `cat` or `maximum`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/387)).
 - A jet raises an error if one of its rules returns a Taylor coefficient of the
   wrong shape. Such a bug in a rule could give a wrong result without an error
   ([PR](https://github.com/f-dangel/torch-jet/pull/384)).

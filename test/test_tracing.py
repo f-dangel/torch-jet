@@ -18,7 +18,7 @@ such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 
 from pytest import mark, raises
 from torch import Tensor, arange, matmul, ops, rand, sin, sub, zeros, zeros_like
-from torch.func import functionalize
+from torch.func import functional_call, functionalize
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import BatchNorm1d, Embedding, Linear
 from torch.nn.functional import batch_norm
@@ -112,6 +112,23 @@ def test_capture_graph_rejects_non_tuple_mock_args():
         capture_graph(sin, zeros(3))
 
 
+def test_capture_graph_refuses_value_of_traced_tensor():
+    """A function that needs the value of a traced tensor raises a clear error.
+
+    The example is batch norm in training mode with ``momentum=None``. It computes
+    ``1 / float(num_batches_tracked)``, and the counter is an argument of ``f``, so
+    the trace does not have its value.
+    """
+    module = BatchNorm1d(3, momentum=None)
+
+    def f(state, x):
+        state = {name: tensor.clone() for name, tensor in state.items()}
+        return functional_call(module, state, (x,)), state
+
+    with raises(NotImplementedError, match="momentum=None"):
+        jet(f, (module.state_dict(), rand(4, 3)))
+
+
 @mark.xfail(
     strict=True,
     reason=(
@@ -190,6 +207,12 @@ def test_write_out_batch_norm(shape: tuple, affine: str, training: bool, tracked
     assert_close(tuple(mod(x, mean, var)), f(x, mean, var))
     fused = any("batch_norm" in str(node.target) for node in mod.graph.nodes)
     assert fused != (training and tracked)
+
+
+def test_write_out_refuses_untraced_statistics():
+    """Running statistics that a trace does not follow raise a clear error."""
+    with _WriteOut(), raises(NotImplementedError, match="buffers as an argument"):
+        capture_graph(BatchNorm1d(3), (rand(4, 3),))
 
 
 def test_capture_graph_keeps_batch_norm_fused():

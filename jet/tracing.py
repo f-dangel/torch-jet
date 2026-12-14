@@ -9,6 +9,7 @@ from torch import Tensor, no_grad, ops
 from torch.func import functionalize
 from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
+from torch.fx.experimental.symbolic_shapes import GuardOnDataDependentSymNode
 from torch.nn.functional import batch_norm
 from torch.overrides import TorchFunctionMode
 from torch.utils._pytree import TreeSpec, tree_flatten, tree_unflatten
@@ -103,10 +104,15 @@ def _batch_norm(
     Returns:
         The normalized input. In training mode, ``running_mean`` and
         ``running_var`` are updated in place.
+
+    Raises:
+        NotImplementedError: If a trace does not follow a running statistic,
+            e.g. a buffer of a module that the traced function closes over.
     """
     if not training or running_mean is None or running_var is None:
-        stats = (running_mean, running_var)
-        return batch_norm(input, *stats, weight, bias, training, momentum, eps)
+        return batch_norm(
+            input, running_mean, running_var, weight, bias, training, momentum, eps
+        )
     dims, shape = [0, *range(2, input.ndim)], (1, -1, *(1,) * (input.ndim - 2))
     mean = input.mean(dims)
     centered = input - mean.view(shape)
@@ -115,10 +121,19 @@ def _batch_norm(
     # The op's own side effect. A jet ignores ``no_grad`` and propagates the
     # update like every other op. ``no_grad`` only hides it from a
     # ``torch.func.grad`` inside the traced function, as the op does.
-    with no_grad():
-        running_mean.copy_((1 - momentum) * running_mean + momentum * mean)
-        unbiased = var * (count / (count - 1))
-        running_var.copy_((1 - momentum) * running_var + momentum * unbiased)
+    try:
+        with no_grad():
+            running_mean.copy_(running_mean.lerp(mean, momentum))
+            unbiased = var * (count / (count - 1))
+            running_var.copy_(running_var.lerp(unbiased, momentum))
+    except RuntimeError as e:
+        if "non-functional tensor" not in str(e):
+            raise
+        raise NotImplementedError(
+            "Batch norm in training mode writes its running statistics, which a "
+            "trace must follow. Pass the model's buffers as an argument, clone "
+            "them, call the model with torch.func.functional_call, and return them."
+        ) from e
     out = centered * (var + eps).rsqrt().view(shape)
     out = out if weight is None else out * weight.view(shape)
     return out if bias is None else out + bias.view(shape)
@@ -193,6 +208,8 @@ def capture_graph(
     Raises:
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
+        NotImplementedError: If ``f`` needs the value of a tensor that the trace
+            computes, e.g. in ``float(t)`` or ``if t > 0``.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -213,7 +230,15 @@ def capture_graph(
     def flat_f(*flat_tensors: Tensor) -> PyTree[Tensor]:
         return f(*tree_unflatten(list(flat_tensors), in_spec))
 
-    mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
+    try:
+        mod = _make_fx(functionalize(flat_f))(*_distinct(flat_mocks))
+    except GuardOnDataDependentSymNode as e:
+        raise NotImplementedError(
+            "The function needs the value of a tensor that the trace computes, "
+            "e.g. in float(t), which a trace does not have. Batch norm in training "
+            "mode with momentum=None does (1 / num_batches_tracked), with a float "
+            "momentum it does not."
+        ) from e
     _replace_ops(mod)
     mod.graph.eliminate_dead_code()
     mod.recompile()

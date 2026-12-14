@@ -1,4 +1,4 @@
-"""# Introduction to Taylor Mode.
+"""# Introduction to Taylor Mode
 
 This example provides an introduction to Taylor Mode, specifically the `jet` function
 transformation, and how to use it to compute higher-order derivatives.
@@ -17,7 +17,7 @@ from torch.nn import Linear, Sequential, Tanh
 from jet import capture_graph, jet, visualize_graph
 
 # Use the Taylor-mode concept diagram (shown below) as the gallery thumbnail.
-# Path is relative to the mkdocs ``docs_dir``.
+# Path is relative to the mkdocs docs_dir.
 # mkdocs_gallery_thumbnail_path = 'examples/01_taylor_mode.png'
 
 HEREDIR = path.dirname(path.abspath(__name__))
@@ -244,10 +244,9 @@ else:
 # argument per argument of $f$. Each argument bundles its primal with its Taylor
 # coefficients as a tuple ``(x_0, x_1, ..., x_K)``.
 #
-# .. note::
+#!!! note "Comparison with JAX's Taylor mode"
 #
-#    **Comparison with JAX's Taylor mode.**
-#    `JAX's jet <https://docs.jax.dev/en/latest/jax.experimental.jet.html>`_
+#    [JAX's jet](https://docs.jax.dev/en/latest/jax.experimental.jet.html)
 #    uses the signature ``jet(fun, primals, series)`` where ``primals`` and
 #    ``series`` are kept as *separate* arguments. ``torch-jet`` instead bundles
 #    each primal with its Taylor coefficients into a single ``(x_0, x_1, ...)``

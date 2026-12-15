@@ -6,6 +6,7 @@ from typing import Any, Callable
 from warnings import warn
 
 from torch import Tensor, no_grad, ops
+from torch._C._functorch import maybe_current_level
 from torch.func import functionalize
 from torch.fx import GraphModule, Node
 from torch.fx.experimental.proxy_tensor import make_fx
@@ -211,7 +212,8 @@ def capture_graph(
         TypeError: If ``mock_args`` is not a ``tuple``. Wrap a single
             positional argument as ``(x,)``.
         NotImplementedError: If ``f`` needs the value of a tensor that the trace
-            computes, e.g. in ``float(t)`` or ``if t > 0``.
+            computes, e.g. in ``float(t)`` or ``if t > 0``. Or if the call is
+            made inside a ``torch.func`` transform such as ``grad`` or ``vmap``.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -225,6 +227,13 @@ def capture_graph(
         raise TypeError(
             f"mock_args must be a tuple of f's positional arguments, got "
             f"{type(mock_args).__name__}; wrap a single argument as ``(x,)``."
+        )
+    if maybe_current_level() is not None:
+        raise NotImplementedError(
+            "Cannot trace inside a torch.func transform such as grad or vmap, or "
+            "inside a function that a jet traces: the traced function would "
+            "ignore its inputs and return wrong values without an error. Build "
+            "the jet or Laplacian outside and call it inside."
         )
     _assert_traceable_signature(mock_args)
     flat_mocks, in_spec = tree_flatten(mock_args)

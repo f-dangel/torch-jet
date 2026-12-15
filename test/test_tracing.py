@@ -16,9 +16,11 @@ Another test checks that ``capture_graph`` rewrites ``aten.view`` to
 such as inductor may not reproduce, whereas ``reshape`` copies when it must.
 """
 
+from typing import Callable
+
 from pytest import mark, raises
 from torch import Tensor, arange, matmul, ops, rand, sin, sub, zeros, zeros_like
-from torch.func import functional_call, functionalize
+from torch.func import functional_call, functionalize, grad, vmap
 from torch.fx.experimental.proxy_tensor import make_fx
 from torch.nn import BatchNorm1d, Embedding, Linear
 from torch.nn.functional import batch_norm
@@ -110,6 +112,20 @@ def test_capture_graph_rejects_non_tuple_mock_args():
     """capture_graph requires mock_args to be a tuple (not a bare tensor)."""
     with raises(TypeError, match="must be a tuple"):
         capture_graph(sin, zeros(3))
+
+
+@mark.parametrize("transform", [grad, vmap], ids=["grad", "vmap"])
+def test_jet_refuses_to_be_built_inside_a_transform(transform: Callable):
+    """A jet that is built inside a transform would ignore its input, so it raises.
+
+    Without the error, the gradient below would be zero.
+    """
+
+    def first_coefficient(x: Tensor) -> Tensor:
+        return jet(sin, (x,))((x, x))[1].sum()
+
+    with raises(NotImplementedError, match="inside a torch.func transform"):
+        transform(first_coefficient)(rand(3))
 
 
 def test_capture_graph_refuses_value_of_traced_tensor():

@@ -115,7 +115,8 @@ def test_capture_graph_rejects_non_tuple_mock_args():
 def test_jet_refuses_to_be_built_inside_a_transform():
     """A jet that is built inside a transform can ignore its input, so it raises.
 
-    Without the error, ``grad`` would return zeros.
+    Without the error, ``grad`` would return zeros, because ``make_fx`` traces a
+    wrong graph inside a transform (https://github.com/pytorch/pytorch/issues/209763).
     """
 
     def first_coefficient(x: Tensor) -> Tensor:

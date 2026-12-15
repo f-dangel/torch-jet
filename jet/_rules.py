@@ -210,7 +210,7 @@ for _prim in (
 ):
     RULES[_prim] = _defcompare(_prim)
 
-# Constant-output ops: primal carries the value, coefficients are zero.
+# Constant-output ops: the output is a constant tensor, not a jet.
 for _prim in (
     ops.aten.zeros_like.default,
     ops.aten.ones_like.default,

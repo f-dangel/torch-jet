@@ -57,8 +57,8 @@ class JetTuple(tuple):
     direction dim ``R`` and ``c_K`` is already summed over it).
 
     A coefficient may be ``None``: a *symbolic zero*, a coefficient known to
-    vanish by construction (a declared zero input slot, the output of a
-    constant op). It is never inferred from tensor values. Every coefficient
+    vanish by construction (a declared zero input slot, the coefficients of
+    ``x**0``). It is never inferred from tensor values. Every coefficient
     can be ``None``, ``c_1`` included. A rule that needs ``R`` must therefore
     not read it off a fixed coefficient such as ``c_1``, but off one that is a
     tensor. Every rule receives a ``None`` as is and skips the terms
@@ -1834,20 +1834,11 @@ def _defcompare(prim: Callable) -> Callable[..., Tensor]:
     return lambda self, other: prim(_primal(self), _primal(other))
 
 
-def _defzero(prim: Callable) -> Callable:
-    """Build a constant-output jet rule (output independent of the input).
+def _defzero(prim: Callable) -> Callable[..., Tensor]:
+    """Build the rule of an op whose output does not change with its input.
 
-    Mode-agnostic (standard *or* collapsed): the Taylor expansion of a
-    constant-output op has all coefficients zero, so only the primal carries
-    information. ``prim`` is applied to the primal to produce the output value
-    (which carries any ``dtype`` / ``device`` / ``layout`` kwargs the user
-    passed). Every coefficient is a symbolic zero (``None``). The output mode
-    follows ``self.collapsed``.
+    The result is a constant ``Tensor``, not a jet: all Taylor coefficients of
+    such an op are zero. ``prim`` is applied to the primal, with any ``dtype`` /
+    ``device`` / ``layout`` kwargs the user passed.
     """
-
-    def rule(self: JetTuple, *args, **kwargs) -> JetTuple:
-        primal_out = prim(self[0], *args, **kwargs)
-        coeffs = [None] * (len(self) - 1)
-        return JetTuple([primal_out, *coeffs], collapsed=self.collapsed)
-
-    return rule
+    return lambda self, *args, **kwargs: prim(self[0], *args, **kwargs)

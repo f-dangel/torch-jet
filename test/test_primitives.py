@@ -50,6 +50,7 @@ from torch import (
     rsub,
     sigmoid,
     sin,
+    sort,
     sqrt,
     stack,
     sub,
@@ -1389,6 +1390,13 @@ PRIMITIVE_CASES = [
     {"id": "ones_like", "f": _stateless(ones_like), "args_fn": lambda: (rand(3, 4),)},
     # A stop-gradient: the value stays, the derivatives are zero.
     {"id": "detach", "f": _stateless(detach), "args_fn": lambda: (rand(3, 4),)},
+    # A constant that the function computes is a plain tensor inside the jet,
+    # so an op without a rule, here ``sort``, runs on it.
+    {
+        "id": "detach_then_op_without_rule",
+        "f": _stateless(lambda x: x * sort(detach(x)).values),
+        "args_fn": lambda: (rand(3, 4),),
+    },
 ]
 
 

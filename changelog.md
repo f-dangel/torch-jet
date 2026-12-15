@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - An op without a rule works on a constant that the function computes, e.g.
   on the output of `detach` or `zeros_like`
-  ([PR](https://github.com/f-dangel/torch-jet/pull/PRNUM)).
+  ([PR](https://github.com/f-dangel/torch-jet/pull/390)).
 - An input whose Taylor coefficients are all `None` is a constant. This allows
   integer inputs such as labels, indices and masks
   ([PR](https://github.com/f-dangel/torch-jet/pull/389)).

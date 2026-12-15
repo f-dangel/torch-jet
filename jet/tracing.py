@@ -229,13 +229,13 @@ def capture_graph(
             f"mock_args must be a tuple of f's positional arguments, got "
             f"{type(mock_args).__name__}; wrap a single argument as ``(x,)``."
         )
-    # make_fx returns a wrong graph inside a transform (pytorch/pytorch#209763)
     if maybe_current_level() is not None:
         raise NotImplementedError(
             "Cannot trace inside a torch.func transform such as grad or vmap, or "
             "inside a function that a jet traces: the traced function can "
             "ignore its inputs and return wrong values without an error. Build "
-            "the jet or Laplacian outside and call it inside."
+            "the jet or Laplacian outside and call it inside. See "
+            "https://github.com/pytorch/pytorch/issues/209763."
         )
     _assert_traceable_signature(mock_args)
     flat_mocks, in_spec = tree_flatten(mock_args)

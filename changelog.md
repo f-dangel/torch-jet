@@ -54,6 +54,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- Fix an `AttributeError` in jets of some functions that use `x**0`, and `nan`
+  coefficients for ops that are singular at a constant, e.g.
+  `sqrt(zeros_like(x))`
+  ([PR](https://github.com/f-dangel/torch-jet/pull/387)).
 - A jet raises an error if one of its rules returns a Taylor coefficient of the
   wrong shape. Such a bug in a rule could give a wrong result without an error
   ([PR](https://github.com/f-dangel/torch-jet/pull/384)).

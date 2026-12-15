@@ -855,6 +855,13 @@ PRIMITIVE_CASES = [
         }
         for pid, p in _POW_EXPONENTS.items()
     ),
+    # Every coefficient of ``x**0`` is a symbolic zero, the first included: the
+    # constant-output, ``maximum`` and ``cat`` rules must not read it.
+    {
+        "id": "pow_int_0_consumers",
+        "f": _stateless(lambda x: cat([zeros_like(x**0), maximum(x**0, 2 * x)])),
+        "args_fn": lambda: (rand(4),),
+    },
     # ---- Binary add (commutative; 3 dispatch branches + aliased) ---------
     {
         "id": "add_JJ",

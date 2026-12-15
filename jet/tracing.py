@@ -213,7 +213,8 @@ def capture_graph(
             positional argument as ``(x,)``.
         NotImplementedError: If ``f`` needs the value of a tensor that the trace
             computes, e.g. in ``float(t)`` or ``if t > 0``. Or if the call is
-            made inside a ``torch.func`` transform such as ``grad`` or ``vmap``.
+            made inside a ``torch.func`` transform such as ``grad`` or ``vmap``,
+            or inside a function that is being traced.
 
     Examples:
         >>> from torch import allclose, ones, sin, zeros
@@ -231,7 +232,7 @@ def capture_graph(
     if maybe_current_level() is not None:
         raise NotImplementedError(
             "Cannot trace inside a torch.func transform such as grad or vmap, or "
-            "inside a function that a jet traces: the traced function would "
+            "inside a function that a jet traces: the traced function can "
             "ignore its inputs and return wrong values without an error. Build "
             "the jet or Laplacian outside and call it inside."
         )

@@ -74,7 +74,9 @@ def jet(
 
     Raises:
         NotImplementedError: If ``f`` writes in place into one of its arguments
-            or into a tensor that it closes over.
+            or into a tensor that it closes over. Or if ``jet`` is called
+            inside a ``torch.func`` transform such as ``grad`` or ``vmap``, or
+            inside a function that a jet traces: build the jet outside.
 
     Examples:
         **Single-input**

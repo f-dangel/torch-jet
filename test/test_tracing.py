@@ -116,9 +116,10 @@ def test_capture_graph_rejects_non_tuple_mock_args():
 
 @mark.parametrize("transform", [grad, vmap], ids=["grad", "vmap"])
 def test_jet_refuses_to_be_built_inside_a_transform(transform: Callable):
-    """A jet that is built inside a transform would ignore its input, so it raises.
+    """A jet that is built inside a transform can ignore its input, so it raises.
 
-    Without the error, the gradient below would be zero.
+    Without the error, ``grad`` would return zeros and ``vmap`` a tensor
+    without values.
     """
 
     def first_coefficient(x: Tensor) -> Tensor:

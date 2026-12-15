@@ -8,8 +8,8 @@ An SGD momentum buffer that starts at ``None`` is seeded with the detached first
 gradient, a constant. The optimizer classes (``torch.optim.SGD``, ...) are not
 supported.
 
-The last test does not use a kernel: it writes one SGD step on a model with batch
-norm by hand and compares with the oracle.
+``test_step_with_batch_norm`` does not use a kernel: it writes one SGD step on a
+model with batch norm by hand and compares with the oracle.
 """
 
 from copy import deepcopy
@@ -256,7 +256,7 @@ def test_stepwise(
 
 @mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
 def test_step_with_batch_norm(K: int, collapsed: bool, device: str):
-    """One SGD step with batch norm, then its validation loss, matches the oracle.
+    """The jet of an SGD step with batch norm and a validation loss matches the oracle.
 
     The buffers are passed in, cloned, and returned. The new running statistics
     depend on the parameters and the batch, and the validation loss in eval mode

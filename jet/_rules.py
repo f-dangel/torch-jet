@@ -115,7 +115,7 @@ RULES: dict[Callable, Rule] = {
     # CUDA / MPS lower ``nn.RMSNorm`` to this fused op (CPU traces its primitives).
     ops.aten._fused_rms_norm.default: compositions._fused_rms_norm,
     # CUDA lowers batch norm with weight and bias on an input of rank 3 or higher
-    # to the cuDNN overload (same map, one extra output).
+    # to the cuDNN op (same map, one extra output).
     ops.aten.cudnn_batch_norm.default: compositions.cudnn_batch_norm,
     # On MPS the math attention backend is one kernel (CPU and CUDA trace the
     # math-path ops).

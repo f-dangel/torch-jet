@@ -961,7 +961,7 @@ PRIMITIVE_CASES = [
     *_matmul_cases(),
     # ---- Convolution (bilinear in input/weight; bias is the affine term) --
     *_conv_cases(),
-    # ---- Batch norm (eval; affine per-channel map from running statistics) -
+    # ---- Batch norm (eval and training mode; per-channel affine map) ------
     *_norm_cases("batch_norm", _bn_variant, _BN_GRID),
     # ---- Max pooling (piecewise linear; gather at the primal's arg-max) ---
     {

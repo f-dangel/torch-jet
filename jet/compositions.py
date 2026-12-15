@@ -489,8 +489,8 @@ def native_batch_norm(
     batch norm) is supported.
     Training-mode batch norm standardizes each channel over the batch and
     spatial dims with the input's own statistics (:func:`_standardize`). The
-    ATen op also updates the running statistics in place, which a jet does not
-    do, so training mode is supported without running statistics only.
+    ATen op also updates the running statistics in place, which this rule does
+    not do, so the rule supports training mode without running statistics only.
 
     Returns:
         The ATen op's ``(output, save_mean, save_invstd)`` triple. ``save_mean``
@@ -606,10 +606,10 @@ def cudnn_batch_norm(
 ) -> tuple:
     """Taylor-mode arithmetic for ``aten.cudnn_batch_norm``.
 
-    On CUDA, batch norm with weight and bias on an input of rank 3 or higher
-    lowers to this cuDNN overload. It computes the same map as
-    :func:`native_batch_norm` (which does the work), with a required ``weight``
-    and a fourth, cuDNN-internal ``reserve`` output.
+    On CUDA with cuDNN enabled (the default), batch norm with weight and bias on
+    an input of rank 3 or higher lowers to this cuDNN op. It computes the same map
+    as :func:`native_batch_norm` (which does the work), with a required
+    ``weight`` and a fourth, cuDNN-internal ``reserve`` output.
 
     Returns:
         The ATen op's ``(output, save_mean, save_var, reserve)`` quadruple.

@@ -58,8 +58,9 @@ class JetTuple(tuple):
 
     A coefficient may be ``None``: a *symbolic zero*, a coefficient known to
     vanish by construction (a declared zero input slot, the output of a
-    constant op). It is never inferred from tensor values. Only the primal is
-    always a tensor, so ``R`` can be read off a coefficient only where it is a
+    constant op). It is never inferred from tensor values. Every coefficient
+    can be ``None``, ``c_1`` included. A rule that needs ``R`` must therefore
+    not read it off a fixed coefficient such as ``c_1``, but off one that is a
     tensor. Every rule receives a ``None`` as is and skips the terms
     it would contribute; the interpreter materializes ``None`` as dense zeros
     only at the output boundary, so no user ever sees one.

@@ -556,7 +556,7 @@ print(f"Operations in the trace of the training loop: {ops_train}")
 
 # %%
 #
-# This has three drawbacks:
+# Tracing the entire loop has three drawbacks:
 #
 # 1. The trace grows with the number of training steps.
 # 2. We must fix the number of training steps in advance.
@@ -568,9 +568,10 @@ print(f"Operations in the trace of the training loop: {ops_train}")
 # We can avoid all of these problems, because jets compose: the output jet of one
 # function is a valid input jet of the next. So instead of taking the jet of the
 # whole training loop, we can compute the jet of a single training step and then
-# execute it in a for-loop, which will give the same result. The jet of the function
-# `step` from above maps the jets of the current parameters and the perturbation to
-# the jet of the updated parameters:
+# execute it in a for-loop, which will give the same result. With mini-batches, the
+# step also takes the batch as an argument, whose coefficients are all `None`. The
+# jet of the function `step` from above maps the jets of the current parameters and
+# the perturbation to the jet of the updated parameters:
 
 theta_init = zeros(2, dtype=DTYPE)  # the parameters before training
 step_jet = jet(step, (theta_init, eps0))
@@ -610,8 +611,8 @@ else:
 # Many optimizers keep a state between training steps, e.g. the momentum buffer of
 # SGD or the moment estimates of Adam. This state depends on the perturbation, just
 # like the parameters do. So we need to treat them in the same way: a step maps both
-# the state and parameters to the updated state and parameters, and their jet
-# travels through the loop together. Let's look at gradient descent with momentum
+# the state and parameters to the updated state and parameters, and their jets
+# travel through the loop together. Let's look at gradient descent with momentum
 # $\mu$ and a buffer $\mathbf{m}$ that starts at $\mathbf{m}^{(0)} = \mathbf{0}$,
 # $$
 # \mathbf{m}^{(s+1)}
@@ -676,7 +677,7 @@ else:
 #
 # Influence functions obtain the first-order coefficient $\boldsymbol{\theta}_1$
 # without differentiating through training. They use that training is minimizing a
-# function, and that the gradient vanishes at the minimum:
+# function, and that the gradient vanishes at the minimizer:
 # $$
 # \nabla\_{\boldsymbol{\theta}}
 # \mathcal{L}(\boldsymbol{\theta}^\star(\epsilon), \epsilon) = \mathbf{0}\,.
@@ -707,8 +708,8 @@ else:
 # $$
 # $\mathbf{H}$ is the Hessian of the loss, and $\mathbf{g}_1$ is the derivative of
 # its gradient w.r.t. the perturbation. Solving for the first-order coefficient
-# gives $\boldsymbol{\theta}_1 = - \mathbf{H}^{-1} \mathbf{g}_1$. This is the
-# implicit function theorem
+# gives $\boldsymbol{\theta}_1 = - \mathbf{H}^{-1} \mathbf{g}_1$. This formula
+# follows from the implicit function theorem
 # ([Krantz & Parks, 2002](https://doi.org/10.1007/978-1-4612-0059-8)). It relies on
 # three assumptions:
 #
@@ -716,9 +717,10 @@ else:
 # 2. Training has converged, so the gradient at the trained parameters is zero.
 # 3. The Hessian $\mathbf{H}$ is invertible.
 #
-# All three hold in our example. And since our loss is strongly convex, training
-# converges to the same unique minimizer, with and without momentum. Let's verify
-# that the formula gives the same first-order coefficient as Taylor mode:
+# All three hold in our example. And since our loss is strongly convex, its
+# minimizer is unique. With our learning rate, training converges to it with and
+# without momentum. Let's verify that the formula gives the same first-order
+# coefficient as Taylor mode:
 
 theta_0 = train(eps0)  # the trained parameters of the unperturbed pipeline
 

@@ -15,6 +15,7 @@ the model under a perturbation?
 Let's get the imports out of the way.
 """
 
+from collections.abc import Callable
 from math import factorial
 from shutil import which
 
@@ -38,11 +39,11 @@ from torch import (
     zeros,
     zeros_like,
 )
-from torch.func import grad, vmap
+from torch.func import grad, hessian, jacrev, vmap
 from torch.linalg import solve
 from tueplots import bundles
 
-from jet import jet
+from jet import capture_graph, jet
 
 # Use the parameter space figure as the gallery thumbnail.
 # mkdocs_gallery_thumbnail_number = 2
@@ -281,11 +282,24 @@ animation = FuncAnimation(fig, update, frames=range(0, len(eps_path), 20))
 # The superscript in parentheses counts the training steps, while the subscript of
 # a Taylor coefficient is its order. We write the update by hand to keep the example
 # minimal. Taylor mode also works through PyTorch's functional optimizers, such as
-# `torch.optim.sgd.sgd` and `torch.optim.adam.adam`. The training function maps the
-# perturbation to the trained parameters:
+# `torch.optim.sgd.sgd` and `torch.optim.adam.adam`. The training function repeats
+# this step and maps the perturbation to the trained parameters:
 
 STEPS = 100  # number of gradient descent steps
 LR = 1.0  # learning rate
+
+
+def step(theta: Tensor, eps: Tensor) -> Tensor:
+    """Perform one gradient descent step on the perturbed training loss.
+
+    Args:
+        theta: The current parameters. Has shape `[2]`.
+        eps: The perturbation that re-weights the group. A scalar tensor.
+
+    Returns:
+        The updated parameters. Has shape `[2]`.
+    """
+    return theta - LR * grad(loss)(theta, eps)
 
 
 def train(eps: Tensor) -> Tensor:
@@ -299,7 +313,7 @@ def train(eps: Tensor) -> Tensor:
     """
     theta = zeros(2, dtype=DTYPE)
     for _ in range(STEPS):
-        theta = theta - LR * grad(loss)(theta, eps)
+        theta = step(theta, eps)
     return theta
 
 
@@ -326,8 +340,9 @@ K = 4  # highest order of the Taylor expansion
 
 train_jet = jet(train, (eps0,))
 
-# Taylor coefficients (ε₀, ε₁, ..., ε_K) = (0, 1, 0, ..., 0) of the curve ε(t) = t
-eps_jet = (eps0, ones_like(eps0), *(K - 1) * [zeros_like(eps0)])
+# Taylor coefficients (ε₀, ε₁, ..., ε_K) = (0, 1, 0, ..., 0) of the curve ε(t) = t.
+# `None` stands for a coefficient that is zero.
+eps_jet = (eps0, ones_like(eps0), *(K - 1) * [None])
 
 # Taylor coefficients (θ₀, θ₁, ..., θ_K) of the trained parameters
 theta_jet = train_jet(eps_jet)
@@ -506,3 +521,229 @@ with plt.rc_context(bundles.neurips2024(usetex=USETEX)):
 # every $\epsilon \neq 0$. E.g. when training without the group ($\epsilon =
 # -\frac{1}{N}$), the relative error of the test loss predicted via Taylor mode is
 # about 15 % for the first-order and below 1 % for the fourth-order approximation.
+
+# %%
+#
+# ## Advanced Topics
+#
+# The sections above cover the main idea. The following ones show how to scale it to
+# longer training runs and to other optimizers, and how it relates to the implicit
+# function theorem.
+#
+# ### Tracing a Single Training Step
+#
+# So far, we took the jet of the entire training loop. To do so, `jet` traces the
+# function it is given into a graph of operations. For the training function, this
+# graph contains every training step. Let's count its operations:
+
+
+def num_ops(f: Callable[..., Tensor], mock_args: tuple[Tensor, ...]) -> int:
+    """Count the operations in the trace of a function.
+
+    Args:
+        f: The function to trace.
+        mock_args: Example arguments of `f`, used for tracing.
+
+    Returns:
+        The number of operations in the traced graph.
+    """
+    graph, _ = capture_graph(f, mock_args)
+    return sum(node.op == "call_function" for node in graph.graph.nodes)
+
+
+ops_train = num_ops(train, (eps0,))
+print(f"Operations in the trace of the training loop: {ops_train}")
+
+# %%
+#
+# This has three drawbacks:
+#
+# 1. The trace grows with the number of training steps.
+# 2. We must fix the number of training steps in advance.
+# 3. The trace contains all data that the loop reads. This is fine here, because
+#    every step uses the full training set. With mini-batches however, the batch of
+#    every step would be stored in the trace, and we could not train on other
+#    batches without tracing again.
+#
+# We can avoid all of these problems, because jets compose: the output jet of one
+# function is a valid input jet of the next. So instead of taking the jet of the
+# whole training loop, we can compute the jet of a single training step and then
+# execute it in a for-loop, which will give the same result. The jet of the function
+# `step` from above maps the jets of the current parameters and the perturbation to
+# the jet of the updated parameters:
+
+theta_init = zeros(2, dtype=DTYPE)  # the parameters before training
+step_jet = jet(step, (theta_init, eps0))
+
+ops_step = num_ops(step, (theta_init, eps0))
+print(f"Operations in the trace of one training step: {ops_step}")
+print(f"Multiplied by the number of training steps: {STEPS * ops_step}")
+print(f"Operations in the trace of the training loop: {ops_train}")
+
+# %%
+#
+# The trace of the training loop is as large as the traces of all its steps
+# together. Its one additional operation creates the initial parameters. The trace
+# of a single step is smaller by a factor of the number of training steps, and it
+# does not change if we train for longer. Now we call the jet of the step in a
+# normal Python loop:
+
+# The initial parameters do not depend on ε, so their higher coefficients are zero
+theta_step_jet = (theta_init, *K * [None])
+
+for _ in range(STEPS):
+    theta_step_jet = step_jet(theta_step_jet, eps_jet)
+
+# %%
+#
+# The result is the same as with the jet of the entire loop:
+
+if all(a.allclose(b) for a, b in zip(theta_step_jet, theta_jet)):
+    print("Taylor coefficients match the jet of the entire training loop!")
+else:
+    raise ValueError(f"{theta_step_jet} does not match {theta_jet}!")
+
+# %%
+#
+# ### Optimizers with State
+#
+# Many optimizers keep a state between training steps, e.g. the momentum buffer of
+# SGD or the moment estimates of Adam. This state depends on the perturbation, just
+# like the parameters do. So we need to treat them in the same way: a step maps both
+# the state and parameters to the updated state and parameters, and their jet
+# travels through the loop together. Let's look at gradient descent with momentum
+# $\mu$ and a buffer $\mathbf{m}$ that starts at $\mathbf{m}^{(0)} = \mathbf{0}$,
+# $$
+# \mathbf{m}^{(s+1)}
+# = \mu \mathbf{m}^{(s)} + \nabla_{\boldsymbol{\theta}}
+# \mathcal{L}(\boldsymbol{\theta}^{(s)}, \epsilon)\,,
+# \qquad
+# \boldsymbol{\theta}^{(s+1)}
+# = \boldsymbol{\theta}^{(s)} - \eta \mathbf{m}^{(s+1)}\,.
+# $$
+
+MOMENTUM = 0.5
+
+
+def momentum_step(theta: Tensor, buffer: Tensor, eps: Tensor) -> tuple[Tensor, Tensor]:
+    """Perform one step of gradient descent with momentum on the perturbed loss.
+
+    Args:
+        theta: The current parameters. Has shape `[2]`.
+        buffer: The current momentum buffer. Has shape `[2]`.
+        eps: The perturbation that re-weights the group. A scalar tensor.
+
+    Returns:
+        The updated parameters and the updated momentum buffer.
+    """
+    buffer = MOMENTUM * buffer + grad(loss)(theta, eps)
+    return theta - LR * buffer, buffer
+
+
+momentum_step_jet = jet(momentum_step, (theta_init, zeros_like(theta_init), eps0))
+
+# The initial parameters and the initial buffer do not depend on ε
+theta_momentum_jet = (theta_init, *K * [None])
+buffer_jet = (zeros_like(theta_init), *K * [None])
+
+for _ in range(STEPS):
+    theta_momentum_jet, buffer_jet = momentum_step_jet(
+        theta_momentum_jet, buffer_jet, eps_jet
+    )
+
+# %%
+#
+# Momentum takes a different path through parameter space, but it converges to the
+# same minimizer $\boldsymbol{\theta}^\star(\epsilon)$. The Taylor coefficients of
+# the trained parameters are therefore the same as for gradient descent:
+
+if all(a.allclose(b) for a, b in zip(theta_momentum_jet, theta_jet)):
+    print("Taylor coefficients match those of gradient descent!")
+else:
+    raise ValueError(f"{theta_momentum_jet} does not match {theta_jet}!")
+
+# %%
+#
+# The same holds for the buffers of a neural network, e.g. the running mean and
+# variance of batch normalization in training mode. The training step takes them as
+# an argument and returns their updated values, and their jets travel through the
+# loop next to the jets of the parameters. The documentation of [`jet`][jet.jet]
+# has an example.
+
+# %%
+#
+# ### Connection to the Implicit Function Theorem
+#
+# Influence functions obtain the first-order coefficient $\boldsymbol{\theta}_1$
+# without differentiating through training. They use that training is minimizing a
+# function, and that the gradient vanishes at the minimum:
+# $$
+# \nabla\_{\boldsymbol{\theta}}
+# \mathcal{L}(\boldsymbol{\theta}^\star(\epsilon), \epsilon) = \mathbf{0}\,.
+# $$
+# We differentiate this stationarity condition w.r.t. $\epsilon$. The gradient
+# depends on $\epsilon$ in two ways, through the minimizer and directly, so the
+# chain rule gives two terms,
+# $$
+# \nabla^2\_{\boldsymbol{\theta}}
+# \mathcal{L}(\boldsymbol{\theta}^\star(\epsilon), \epsilon)
+# \frac{\mathrm{d} \boldsymbol{\theta}^\star(\epsilon)}{\mathrm{d} \epsilon}
+# + \frac{\partial}{\partial \epsilon} \nabla\_{\boldsymbol{\theta}}
+# \mathcal{L}(\boldsymbol{\theta}^\star(\epsilon), \epsilon)
+# = \mathbf{0}\,.
+# $$
+# The partial derivative only acts on the second argument of the loss. Now we
+# evaluate this equation at $\epsilon = 0$. The minimizer is $\boldsymbol{\theta}_0$
+# and its derivative is $\boldsymbol{\theta}_1$, so
+# $$
+# \mathbf{H} \boldsymbol{\theta}\_1 + \mathbf{g}\_1 = \mathbf{0}
+# \qquad \text{with} \qquad
+# \mathbf{H}
+# = \nabla^2\_{\boldsymbol{\theta}} \mathcal{L}(\boldsymbol{\theta}\_0, 0)\,,
+# \quad
+# \mathbf{g}\_1
+# = \frac{\partial}{\partial \epsilon} \nabla\_{\boldsymbol{\theta}}
+# \mathcal{L}(\boldsymbol{\theta}\_0, \epsilon) \Big\rvert\_{\epsilon = 0}\,.
+# $$
+# $\mathbf{H}$ is the Hessian of the loss, and $\mathbf{g}_1$ is the derivative of
+# its gradient w.r.t. the perturbation. Solving for the first-order coefficient
+# gives $\boldsymbol{\theta}_1 = - \mathbf{H}^{-1} \mathbf{g}_1$. This is the
+# implicit function theorem
+# ([Krantz & Parks, 2002](https://doi.org/10.1007/978-1-4612-0059-8)). It relies on
+# three assumptions:
+#
+# 1. The loss is twice continuously differentiable.
+# 2. Training has converged, so the gradient at the trained parameters is zero.
+# 3. The Hessian $\mathbf{H}$ is invertible.
+#
+# All three hold in our example. And since our loss is strongly convex, training
+# converges to the same unique minimizer, with and without momentum. Let's verify
+# that the formula gives the same first-order coefficient as Taylor mode:
+
+theta_0 = train(eps0)  # the trained parameters of the unperturbed pipeline
+
+# Hessian of the loss w.r.t. the parameters, has shape [2, 2]
+H = hessian(loss)(theta_0, eps0)
+# derivative of the gradient w.r.t. the perturbation, has shape [2]
+g_1 = jacrev(grad(loss), argnums=1)(theta_0, eps0)
+theta_1_ift = -solve(H, g_1)
+
+if theta_1_ift.allclose(theta_jet[1]):
+    print("First-order coefficient matches the implicit function theorem!")
+else:
+    raise ValueError(f"{theta_1_ift} does not match {theta_jet[1]}!")
+
+# %%
+#
+# Taylor mode does not need the last two assumptions, because it differentiates the
+# training run itself. If training has not converged, or if the loss has many
+# minima like for a neural network, the trained parameters depend on the optimizer,
+# its initialization, and the number of training steps. The jet then gives the
+# Taylor coefficients of exactly this training run. It also gives the higher orders
+# in the same way, while the formulas of the implicit function theorem become more
+# complicated with every order.
+#
+# If you want to know more about what changes when we go from linear regression to
+# neural networks, where the loss is no longer strongly convex, have a look at
+# [Bae et al., 2022](https://arxiv.org/abs/2209.05364). They study what influence
+# functions compute in that setting.

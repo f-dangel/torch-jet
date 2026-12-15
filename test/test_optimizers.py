@@ -7,6 +7,9 @@ kernel's update written out of place by hand, in the nested reverse-mode oracle.
 An SGD momentum buffer that starts at ``None`` is seeded with the detached first
 gradient, a constant. The optimizer classes (``torch.optim.SGD``, ...) are not
 supported.
+
+The last test does not use a kernel: it writes one SGD step on a model with batch
+norm by hand and compares with the oracle.
 """
 
 from copy import deepcopy
@@ -253,25 +256,25 @@ def test_stepwise(
 
 @mark.parametrize("K, collapsed", ORDERS, ids=ORDER_IDS)
 def test_step_with_batch_norm(K: int, collapsed: bool, device: str):
-    """One SGD step on a model with batch norm, then its validation loss in eval mode.
+    """One SGD step with batch norm, then its validation loss, matches the oracle.
 
     The buffers are passed in, cloned, and returned. The new running statistics
-    depend on the parameters and the batch, and the validation loss on them.
+    depend on the parameters and the batch, and the validation loss in eval mode
+    depends on the new running statistics.
     """
     model = Sequential(Linear(3, 2), BatchNorm1d(2), Tanh(), Linear(2, 1))
     eval_model = deepcopy(model).eval()
 
-    def loss(module: Sequential, params: dict, buffers: dict, x: Tensor, y: Tensor):
+    def loss(params: dict, buffers: dict, x: Tensor, y: Tensor, module: Sequential):
         """Mean squared error and the buffers after the forward pass."""
         buffers = tree_map(Tensor.clone, buffers)
         return mse_loss(functional_call(module, (params, buffers), (x,)), y), buffers
 
     def step(params: dict, buffers: dict, batch: tuple, validation: tuple):
         """One SGD step on ``batch``, then the loss on ``validation`` in eval mode."""
-        train_loss = partial(loss, model)
-        grads, buffers = grad(train_loss, has_aux=True)(params, buffers, *batch)
+        grads, buffers = grad(loss, has_aux=True)(params, buffers, *batch, model)
         params = {name: p - SGD["lr"] * grads[name] for name, p in params.items()}
-        return loss(eval_model, params, buffers, *validation)[0], params, buffers
+        return loss(params, buffers, *validation, eval_model)[0], params, buffers
 
     def args():
         """Sample parameters, buffers, a training batch and a validation batch."""

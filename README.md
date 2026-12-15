@@ -53,7 +53,8 @@ See the [documentation](https://torch-jet.readthedocs.io/en/latest/generated/gal
 
 - **Transforms over a jet.** A jet function returned by `jet(...)` is an
   ordinary PyTorch function, so `torch.func.vmap`, `grad`, `vjp`, and `jvp`
-  apply to it.
+  apply to it. Build the jet outside the transform and call it inside:
+  calling `jet(...)` itself inside a transform raises an error.
 
 - **`torch.compile`** needs one more step. The jet function interprets the
   captured graph at call time, so the order and the number of directions can

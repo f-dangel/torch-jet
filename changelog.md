@@ -60,6 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed/Removed
 
+- `jet`, `laplacian`, `bilaplacian`, `capture_graph` and `freeze` raise an
+  error if they are called inside a `torch.func` transform such as `grad` or
+  `vmap`, or inside a function that one of them traces. The result could be
+  wrong without an error, e.g. a zero gradient. Build them outside and call the
+  result inside
+  ([PR](https://github.com/f-dangel/torch-jet/pull/391)).
 - Fix an `AttributeError` in jets of some functions that use `x**0`, and `nan`
   coefficients for ops that are singular at a constant, e.g.
   `sqrt(zeros_like(x))`

@@ -45,10 +45,8 @@ def jet(
     Laplacian's input jet, say). The rules skip every term it would contribute
     instead of computing it on zeros. An input whose coefficients are all
     ``None`` is a constant, e.g. integer labels. Ops on it run as in ``f``, so
-    they need no rule. The same holds for a constant that ``f`` computes, e.g.
-    with ``detach`` or ``zeros_like``. Collapsed mode needs a tensor among
-    ``c_1..c_{K-1}`` of at least one input, which carries ``R``. The output
-    never contains ``None``.
+    they need no rule. Collapsed mode needs a tensor among ``c_1..c_{K-1}`` of
+    at least one input, which carries ``R``. The output never contains ``None``.
 
     ``f`` may read tensors that it closes over, e.g. the parameters of a module,
     but it must not write in place into them or into its arguments, because a
